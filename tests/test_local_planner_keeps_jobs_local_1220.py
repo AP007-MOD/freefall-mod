@@ -11,13 +11,40 @@ import asyncio
 import os
 
 import pytest
-from test_ptt_overlay_fits import _listen
 
 from freefall import config as config_mod
 from freefall.audio.stt import OffSTT, SpeechOff, make_stt
 from freefall.config import Config, load_config
 from freefall.safety import egress
-from freefall.server.session import OVERLAY_CHARS
+from freefall.server import session as session_mod
+from freefall.server.session import OVERLAY_CHARS, Session
+
+VOICED = b"\x00\x10\x00\xf0" * 8000  # speech-like PCM16, not silence
+
+
+def _listen(cfg, monkeypatch, stt=None, start=None, capsys=None):
+    """Run Session.listen once; return the single error event and brain.log."""
+
+    async def run():
+        s = Session(cfg)
+        events = []
+
+        async def emit(kind, **data):
+            events.append((kind, data))
+
+        s.emit = emit
+        if stt is not None:
+            monkeypatch.setattr(session_mod, "make_stt", lambda *_a, **_k: stt)
+        if start is not None:
+            s.start = start
+        await s.listen(VOICED)
+        await s.close()
+        return events, s.last_error
+
+    events, last_error = asyncio.run(run())
+    assert len(events) == 1 and events[0][0] == "error", events
+    return events[0][1], last_error
+
 
 HOSTED_DECIDER = Config().decider
 HOSTED_STT = Config().stt

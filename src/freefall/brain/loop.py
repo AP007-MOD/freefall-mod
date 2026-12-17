@@ -58,7 +58,6 @@ from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
-from ..platforms import resolve_platform
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -73,7 +72,7 @@ LET_GO_TIMEOUT_S = 3.0
 # those keys are still the answer; any other key is a takeover.
 ANSWER_KEY = "user key_down"
 ANSWER_GRACE_S = 0.1
-RETURN_KEYCODES = frozenset({0x0D}) if sys.platform == "win32" else frozenset({36, 76})
+RETURN_KEYCODES = frozenset({0x0D})
 # The sink saw a stop after its last await before posting the line: the
 # line was never sent (server/dispatch.py WireSink.execute).
 STOPPED_BEFORE_SEND = "stopped_before_send"
@@ -100,7 +99,7 @@ RETARGET_POLL_S = 0.05
 
 # Roles that keep keyboard focus once clicked or pressed (Return there
 # submits the field's form or does nothing; it presses no button).
-# "field" and "combobox": the roles the Rust clients (Windows, Linux) report.
+# "field" and "combobox": the roles the client reports.
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
 
 
@@ -129,7 +128,7 @@ def keeps_app(
     key (no Cmd, Control or Option) while the planned focus (`focus`) is a
     text input. Anything else may send keys elsewhere: open, a click on a
     button or link or on no known element, a shortcut, a held key or button,
-    and a move or scroll over no known element. In Background mode the Mac
+    and a move or scroll over no known element. In Background mode the
     client sends keys to the app last pointed at (`Executor.targetPID`), so a
     scroll over Slack makes that Slack even while Notes stays in front. In
     Drive with Screen capture a click is system-wide: on a part of the text
@@ -186,8 +185,7 @@ class BrainConfig:
     # refused here before the safety gate or the client sees it. A turn that
     # does not ask to inspect ends the run: the user acts next.
     guide: bool = False
-    # The client's OS from session.create: macos, windows or linux. The
-    # planner prompt names ctrl shortcuts instead of cmd off macOS.
+    # The client's OS from session.create.
     platform: str | None = None  # None: the brain's own OS (platforms.py)
     # The client draws every shape, the answer card and ink (capability
     # `draw`). Off: only point and the four v1 ink lines go out; other draw
@@ -199,7 +197,7 @@ class BrainConfig:
     # The Freefall app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
-    # (Spotlight, Start, the app switcher) never reach the system. They are
+    # (Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its
     # typing would land in the target app instead.
     background: bool = False
@@ -214,65 +212,18 @@ class BrainConfig:
     private_drive: bool = False
 
 
-# macOS chords loginwindow handles even when posted to one app's process
-# (verified: control+cmd+q sent to a single pid locks the screen): lock,
-# log out, Force Quit, sleep, restart and shut down. Never sent in Background
-# or Private Drive; the client refuses them in every acting mode too.
-SESSION_COMBOS_MACOS = [
-    {"control", "cmd", "q"},
-    {"cmd", "shift", "q"},
-    {"cmd", "option", "shift", "q"},
-    {"cmd", "option", "escape"},
-    {"cmd", "option", "shift", "escape"},
+# Shortcuts the system handles, not the app in front. Key names are the parsed
+# ones: win is `cmd`, alt is `option`, ctrl is `control`. control+space is left
+# out on purpose: in an editor it is the app's own completion shortcut.
+GLOBAL_COMBOS = [
+    {"cmd"},
+    {"cmd", "s"},
+    {"cmd", "r"},
+    {"cmd", "tab"},
+    {"control", "escape"},
+    {"option", "tab"},
+    {"option", "shift", "tab"},
 ]
-
-# Also handled by the system on macOS: the Dock, VoiceOver and the keyboard
-# focus keys (menu bar, Dock, status menus).
-SYSTEM_COMBOS_MACOS = [
-    {"cmd", "option", "d"},
-    {"cmd", "f5"},
-    {"cmd", "option", "f5"},
-    {"control", "f2"},
-    {"control", "f3"},
-    {"control", "f8"},
-]
-
-# Shortcuts the system handles, not the app in front, per platform. Key names
-# are the parsed ones: win and super are `cmd`, alt is `option`, ctrl is
-# `control`. control+space is left out on purpose: in an editor it is the
-# app's own completion shortcut.
-GLOBAL_COMBOS = {
-    "macos": [
-        {"cmd", "space"},
-        {"cmd", "option", "space"},
-        {"cmd", "tab"},
-        {"cmd", "shift", "tab"},
-        *SESSION_COMBOS_MACOS,
-        *SYSTEM_COMBOS_MACOS,
-    ],
-    "windows": [
-        {"cmd"},
-        {"cmd", "s"},
-        {"cmd", "r"},
-        {"cmd", "tab"},
-        {"control", "escape"},
-        {"option", "tab"},
-        {"option", "shift", "tab"},
-    ],
-    "linux": [
-        {"cmd"},
-        {"cmd", "space"},
-        {"cmd", "tab"},
-        {"option", "tab"},
-        {"option", "shift", "tab"},
-        {"option", "f2"},
-    ],
-}
-
-
-# macOS screenshot chords: cmd+shift+3/4/5 save or (with control) copy
-# the whole screen or a part of it, outside the shared app.
-SCREENSHOT_COMBOS = [{"cmd", "shift", k} | c for k in ("3", "4", "5") for c in (set(), {"control"})]
 
 
 def chord_keys(keys: list[str]) -> set[str]:
@@ -282,32 +233,17 @@ def chord_keys(keys: list[str]) -> set[str]:
     return out - {"fn", "globe"}
 
 
-def private_drive_shortcut(cmd: Command, platform: str | None = None) -> bool:
-    """True for a `press` Private Drive refuses: a system-wide shortcut, or
-    on macOS a screenshot chord."""
-    if global_shortcut(cmd, platform):
-        return True
-    if cmd.verb != "press" or resolve_platform(platform) != "macos":
-        return False
-    keys = chord_keys(cmd.args["keys"])
-    return keys in SCREENSHOT_COMBOS
-
-
-def global_shortcut(cmd: Command, platform: str | None = None) -> bool:
-    """True for a `press` of a system-wide shortcut on this platform, such as
-    cmd+space on macOS or win or alt+tab on Windows."""
-    if cmd.verb != "press":
-        return False
-    keys = chord_keys(cmd.args["keys"])
-    return keys in GLOBAL_COMBOS[resolve_platform(platform)]
+def global_shortcut(cmd: Command) -> bool:
+    """True for a `press` of a system-wide shortcut, such as win or alt+tab."""
+    return cmd.verb == "press" and chord_keys(cmd.args["keys"]) in GLOBAL_COMBOS
 
 
 def same_app(opened: str, front: str) -> bool:
     """Is `front` (the frontmost app's name) what `open "opened"` asked for?
-    Loose: "Chrome" matches "Google Chrome"; a folder opens in Finder."""
+    Loose: "Chrome" matches "Google Chrome"."""
     a = opened.strip().lower().removesuffix(".app").strip()
     b = front.strip().lower().removesuffix(".app").strip()
-    return bool(a and b) and (a in b or b in a or b == "finder")
+    return bool(a and b) and (a in b or b in a)
 
 
 @dataclass
@@ -635,17 +571,9 @@ class Brain:
         """Guide mode never acts: True for every line it does not allow.
         Background mode: True for global shortcuts and the rest of their turn,
         but never for the move back and release that let go of the mouse."""
-        if (
-            self.cfg.background
-            and not self._releasing
-            and (self._refused_turn or global_shortcut(cmd, self.cfg.platform))
-        ):
+        if self.cfg.background and not self._releasing and (self._refused_turn or global_shortcut(cmd)):
             return True
-        if (
-            self.cfg.private_drive
-            and not self._releasing
-            and (self._refused_turn or private_drive_shortcut(cmd, self.cfg.platform))
-        ):
+        if self.cfg.private_drive and not self._releasing and (self._refused_turn or global_shortcut(cmd)):
             return True
         return self.cfg.guide and cmd.verb not in GUIDE_VERBS
 
@@ -669,13 +597,7 @@ class Brain:
                 self._refused_turn = True
                 if self.cfg.private_drive:
                     self.confirmed.append(f"{cmd.as_written} (refused: private mode)")
-                    if resolve_platform(self.cfg.platform) == "macos":
-                        why = (
-                            "in Private mode keys go only to the shared app, so system shortcuts (app search, "
-                            "the app switcher) and screenshots do nothing"
-                        )
-                    else:
-                        why = "in Private mode system shortcuts and screenshots are not sent"
+                    why = "in Private mode system shortcuts and screenshots are not sent"
                     self.feedback.append(
                         f"{cmd.as_written} refused: {why}. Work inside the shared app. "
                         "The rest of that turn was skipped."
@@ -685,12 +607,7 @@ class Brain:
                     self._finish_timing(timing)
                     return
                 self.confirmed.append(f"{cmd.as_written} (refused: background mode)")
-                can_open = self.cfg.app_client and resolve_platform(self.cfg.platform) == "macos"
-                how = (
-                    'To launch or switch to an app write open "App Name".'
-                    if can_open
-                    else "Work inside the app you are given, or click inside one of its windows."
-                )
+                how = "Work inside the app you are given, or click inside one of its windows."
                 self.feedback.append(
                     f"{cmd.as_written} refused: in Background mode keys reach only the app in front, so system "
                     f"shortcuts (app search, the app switcher) do nothing. {how} The rest of that turn was skipped."
@@ -1742,7 +1659,6 @@ class Brain:
             guide=self.cfg.guide,
             platform=self.cfg.platform,
             language=self.cfg.language,
-            app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )
@@ -2252,7 +2168,7 @@ class Brain:
         if first is None:
             return RunResult(
                 "error",
-                error="no frames captured (Screen Recording permission? The Mac app also holds frames while Accessibility is off or a focused password field cannot be hidden)",
+                error="no frames captured (Screen Recording permission? The client also holds frames while Accessibility is off or a focused password field cannot be hidden)",
             )
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)

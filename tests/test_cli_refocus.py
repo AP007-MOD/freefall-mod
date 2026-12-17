@@ -9,12 +9,11 @@ no pointer moves and nothing is typed into a real app.
 """
 
 import asyncio
-import subprocess
 
 import pytest
 
 from freefall.act import focus
-from freefall.act.focus import MacFrontApp, bring_to_front, make_front_app
+from freefall.act.focus import bring_to_front
 from freefall.brain import loop
 from freefall.brain.loop import TARGET_NOT_IN_FRONT, sends_keys
 from freefall.commands import parse_line
@@ -94,7 +93,7 @@ def cli_brain(front, *, switch_to=TERMINAL, answer=True, risk=4, click_brings=No
         return answers.pop(0) if answers is not None else answer
 
     brain, gate, sink, ks = build(risk=risk, confirm=confirm)
-    # The field the click lands on is a real search field (the Mac client
+    # The field the click lands on is a real search field (the client
     # reports the AXSearchField subrole as its role): its Return searches and
     # does not ask by itself, so these tests see only the refocus prompts.
     brain.table = parse_table(payload(dict(FIELD, role="AXSearchField")))
@@ -817,42 +816,6 @@ def test_bring_to_front_gives_up_after_the_timeout():
     assert len(sleeps) == 4 and front.front == TERMINAL
 
 
-def test_mac_front_pid_reads_lsappinfo(monkeypatch):
-    calls = []
-
-    def run(args, **kw):
-        calls.append(args)
-        out = "ASN:0x0-0x1d1d1d:\n" if args[1] == "front" else '"pid"=4242\n'
-        return subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
-
-    monkeypatch.setattr(focus.subprocess, "run", run)
-    assert MacFrontApp().front_pid() == 4242
-    assert calls == [[focus.LSAPPINFO, "front"], [focus.LSAPPINFO, "info", "-only", "pid", "ASN:0x0-0x1d1d1d:"]]
-
-
-@pytest.mark.parametrize("out", ["", "garbage"])
-def test_mac_front_pid_is_none_when_unreadable(monkeypatch, out):
-    monkeypatch.setattr(
-        focus.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
-    )
-    assert MacFrontApp().front_pid() is None
-
-
-def test_mac_front_pid_is_none_when_lsappinfo_fails(monkeypatch):
-    def run(args, **kw):
-        raise FileNotFoundError(args[0])
-
-    monkeypatch.setattr(focus.subprocess, "run", run)
-    assert MacFrontApp().front_pid() is None
-
-
-def test_only_macos_has_a_front_app_reader(monkeypatch):
-    monkeypatch.setattr(focus.sys, "platform", "win32")
-    assert make_front_app() is None
-    monkeypatch.setattr(focus.sys, "platform", "darwin")
-    assert isinstance(make_front_app(), MacFrontApp)
-
-
 # ------------------------------------------------ activation fallback
 def test_bring_to_front_says_activation_brought_it():
     front = FakeFront(front=TERMINAL)
@@ -884,66 +847,3 @@ def test_a_line_typed_after_the_fallback_brought_the_target_back(monkeypatch):
     brain, sink, ks, sent_front = cli_brain(front)
     dispatch(brain, 'type "hello"')
     assert front.opened == [TARGET] and sent_front == [TARGET]
-
-
-def fake_mac(monkeypatch, bundle_out, open_rc=0):
-    calls = []
-
-    def run(args, **kw):
-        calls.append(args)
-        if args[0] == focus.OPEN:
-            return subprocess.CompletedProcess(args, open_rc, stdout="", stderr="")
-        return subprocess.CompletedProcess(args, 0, stdout=bundle_out, stderr="")
-
-    monkeypatch.setattr(focus.subprocess, "run", run)
-    return calls
-
-
-def test_mac_open_app_opens_the_bundle_id_with_a_fixed_argv(monkeypatch):
-    calls = fake_mac(monkeypatch, '"CFBundleIdentifier"="com.example.FixtureApp"\n')
-    assert MacFrontApp().open_app(4242)
-    assert calls == [
-        [focus.LSAPPINFO, "info", "-only", "bundleid", "#4242"],
-        ["/usr/bin/open", "-b", "com.example.FixtureApp"],
-    ]
-
-
-@pytest.mark.parametrize(
-    "out",
-    ["", '"CFBundleIdentifier"=[ NULL ] \n', '"CFBundleIdentifier"="-a Terminal"\n', '"CFBundleIdentifier"="a b"\n'],
-)
-def test_mac_open_app_opens_nothing_without_a_plain_bundle_id(monkeypatch, out):
-    calls = fake_mac(monkeypatch, out)
-    assert not MacFrontApp().open_app(4242)
-    assert all(c[0] != focus.OPEN for c in calls)
-
-
-def test_mac_open_app_reports_a_failed_open(monkeypatch):
-    fake_mac(monkeypatch, '"CFBundleIdentifier"="com.example.FixtureApp"\n', open_rc=1)
-    assert not MacFrontApp().open_app(4242)
-
-
-def test_mac_open_app_survives_open_failing_to_run(monkeypatch):
-    def run(args, **kw):
-        if args[0] == focus.OPEN:
-            raise subprocess.TimeoutExpired(args, 5)
-        return subprocess.CompletedProcess(args, 0, stdout='"CFBundleIdentifier"="com.example.X"\n', stderr="")
-
-    monkeypatch.setattr(focus.subprocess, "run", run)
-    assert not MacFrontApp().open_app(4242)
-
-
-@pytest.mark.parametrize(
-    ("out", "name"),
-    [
-        ('"LSDisplayName"="Software Update"\n', "Software Update"),
-        ('"LSDisplayName"="Evil\x1b[2Japp"\n', "Evil[2Japp"),
-        ('"LSDisplayName"="' + "x" * 100 + '"\n', "x" * 60),
-        ("", None),
-        ('"LSDisplayName"=[ NULL ] \n', None),
-    ],
-)
-def test_mac_app_name_reads_a_printable_display_name(monkeypatch, out, name):
-    calls = fake_mac(monkeypatch, out)
-    assert MacFrontApp().app_name(4242) == name
-    assert calls == [[focus.LSAPPINFO, "info", "-only", "name", "#4242"]]

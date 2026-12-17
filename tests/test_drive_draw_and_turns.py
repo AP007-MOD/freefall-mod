@@ -22,11 +22,11 @@ from test_brain import _clicks, _live, _screen_moves_after_each_action
 # ---------------------------------------------------------------- the prompt
 
 
-@pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
+@pytest.mark.parametrize("platform", ["windows"])
 @pytest.mark.parametrize("draw", [True, False])
 @pytest.mark.parametrize("space", ["pixels", "norm1000"])
 def test_the_acting_prompt_says_the_model_can_draw_with_the_mouse(platform, draw, space):
-    prompt = system_prompt(space, platform=platform, app_client=True, draw=draw)
+    prompt = system_prompt(space, platform=platform, draw=draw)
     assert DRAW_IN_APP in prompt
     assert "You can draw." in prompt and "Never reply that you cannot draw." in prompt
     # The commands it names are the ones the command list offers.
@@ -38,7 +38,7 @@ def test_the_acting_prompt_says_the_model_can_draw_with_the_mouse(platform, draw
 
 
 def test_the_overlay_section_is_not_mistaken_for_the_way_to_draw():
-    prompt = system_prompt(platform="macos", app_client=True, draw=True)
+    prompt = system_prompt(platform="windows", draw=True)
     assert DRAW_SECTION in prompt
     assert "Marking up the user's screen (an overlay" in prompt
     assert "to draw in the app itself, use the mouse" in prompt
@@ -47,7 +47,7 @@ def test_the_overlay_section_is_not_mistaken_for_the_way_to_draw():
 
 @pytest.mark.parametrize("draw", [True, False])
 def test_guide_mode_never_acts_so_it_gets_no_mouse_drawing(draw):
-    prompt = system_prompt(guide=True, platform="macos", draw=draw)
+    prompt = system_prompt(guide=True, platform="windows", draw=draw)
     assert "You can draw." not in prompt and "hold mouse left" not in prompt
 
 

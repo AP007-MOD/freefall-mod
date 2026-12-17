@@ -3,8 +3,8 @@
   openai:<model>          OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
   groq:<model>            any OpenAI-compatible transcription endpoint via base_urls
   gemini:<model>          Google Gemini generateContent with inline WAV audio
-  whisper-local[:<model>] a Whisper server on this Mac (whisper.cpp or faster-whisper),
-                          loopback only: the audio never leaves the machine (README: Voice that stays on your Mac)
+  whisper-local[:<model>] a Whisper server on this PC (whisper.cpp or faster-whisper),
+                          loopback only: the audio never leaves the machine (README: Voice that stays on your PC)
   openai-compatible:<model> a local or self-hosted server; the key is optional
   deepseek:asr            DeepSeek /v1/tools/asr (one model, up to 120 s per request;
                           only when DeepSeek is the model, see cli.serve_notes)
@@ -221,11 +221,11 @@ class LocalURLError(ValueError):
 
 
 def loopback_url(url: str) -> str:
-    """The base URL if it points at this Mac's loopback interface, else raise.
+    """The base URL if it points at this PC's loopback interface, else raise.
 
     Only literal 127.0.0.0/8 or ::1 pass: a name such as "localhost" could be
     pointed elsewhere in /etc/hosts, and anything else would send the audio
-    off the Mac."""
+    off this PC."""
     try:
         u = httpx.URL(url)
     except Exception as exc:
@@ -237,7 +237,7 @@ def loopback_url(url: str) -> str:
     except ValueError:
         ok = False
     if not ok:
-        raise LocalURLError(f"local speech-to-text must listen on 127.0.0.1 (this Mac only), got host {u.host!r}")
+        raise LocalURLError(f"local speech-to-text must listen on 127.0.0.1 (this PC only), got host {u.host!r}")
     if u.userinfo:
         raise LocalURLError("local speech-to-text URL must not carry a user name or password")
     return str(u).rstrip("/")
@@ -246,9 +246,9 @@ def loopback_url(url: str) -> str:
 class LocalWhisper(OpenAITranscription):
     """OpenAI-compatible transcription on a Whisper server bound to loopback.
 
-    Audio stays on this Mac: the URL must be 127.0.0.1 or ::1, redirects are
+    Audio stays on this PC: the URL must be 127.0.0.1 or ::1, redirects are
     refused (never followed), proxy settings from the environment are ignored
-    (a proxy would carry the audio off the Mac), and no key is sent."""
+    (a proxy would carry the audio off this PC), and no key is sent."""
 
     def __init__(self, model: str, base_url: str, language: str = "", timeout_s: float = 60.0):
         super().__init__(model or LOCAL_DEFAULT_MODEL, None, loopback_url(base_url), LOCAL_VENDOR, language)
@@ -256,7 +256,7 @@ class LocalWhisper(OpenAITranscription):
 
     @property
     def key_missing(self) -> bool:
-        return False  # a Whisper server on this Mac takes no key
+        return False  # a Whisper server on this PC takes no key
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -282,7 +282,7 @@ class LocalWhisper(OpenAITranscription):
             raise LocalSpeechError(
                 "No local Whisper server. See Settings.",
                 f"No local Whisper server answers at {where} ({type(exc).__name__}). Start it as in "
-                "the README section Voice that stays on your Mac, pick a speech model on this Mac, or turn off Voice stays on this Mac "
+                "the README section Voice that stays on your PC, pick a speech model on this PC, or turn off Voice stays on this PC "
                 "in Settings > Voice.",
             ) from exc
         self.last_ms = (time.perf_counter() - t0) * 1000
@@ -364,7 +364,7 @@ class DeepSeekTranscription:
         if self.key_missing:
             raise MissingSTTKey(self.name)
         # Checked before upload: a longer recording would only come back as an
-        # error after leaving the Mac. (Push to talk can run past 2 minutes.)
+        # error after leaving this PC. (Push to talk can run past 2 minutes.)
         if (seconds := pcm_seconds(pcm, rate)) > self.MAX_SECONDS:
             raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
         t0 = time.perf_counter()
@@ -411,7 +411,7 @@ class FakeSTT:
 
 def voice_stays_local(config: Config) -> bool:
     """True when speech-to-text is the loopback Whisper server or a speech
-    model the brain runs itself ("Voice stays on this Mac"). Live mode, which
+    model the brain runs itself ("Voice stays on this PC"). Live mode, which
     streams the mic to its model, is refused then."""
     return split_spec(config.stt)[0] == LOCAL_VENDOR or is_local(config.stt)
 

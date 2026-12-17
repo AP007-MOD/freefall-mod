@@ -19,7 +19,7 @@ pub struct Frame {
 pub trait Capture {
     /// Re-read the display layout before bounds are used for a frame
     /// (#748). Default: no-op for backends that already read live
-    /// coordinates (X11) or cannot change (portal snapshots). The session
+    /// coordinates. The session
     /// calls this at the top of every capture cycle.
     fn refresh(&mut self) {}
     fn displays(&self) -> Vec<DisplayInfo>;
@@ -29,7 +29,6 @@ pub trait Capture {
     fn windows(&self) -> Vec<WindowInfo>;
     /// Capture what `plan` allows: its region, masked to `plan.keep` when set.
     /// Windows: Windows.Graphics.Capture (per window in Private mode).
-    /// Linux: X11 per-window capture, or the ScreenCast portal on Wayland.
     fn grab(&mut self, display: u32, plan: &CapturePlan) -> Result<Frame, String>;
 }
 
@@ -43,7 +42,7 @@ pub enum AxAction {
 pub trait Accessibility {
     /// The bound target's accessibility tree, rects in pixels of the frame
     /// that shows `region` at `frame` size. Reads only that process.
-    /// Windows: UI Automation. Linux: AT-SPI.
+    /// Windows: UI Automation.
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String>;
     /// Act on an element without the pointer (invoke, focus, set value).
     /// Returns the `observed.via` value: ax-press, ax-focus, ax-insert, ax-value.

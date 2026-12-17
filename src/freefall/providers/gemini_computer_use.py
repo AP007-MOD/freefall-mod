@@ -12,7 +12,6 @@ become `say "..."` lines and are never silently dropped.
 from __future__ import annotations
 
 import math
-import sys
 from typing import Any, AsyncIterator, Mapping, Sequence
 
 from ..act.keys import normalize_key
@@ -119,12 +118,12 @@ def normalize_gemini_key(raw: str) -> str | None:
     if not token:
         return None
     if token == "delete":
-        # X11 / Playwright `Delete` is forward delete; macOS Backspace is `BackSpace`.
+        # X11 / Playwright `Delete` is forward delete; Backspace is `BackSpace`.
         return "forwarddelete"
     token = _GEMINI_KEY_ALIASES.get(token, token)
     key = normalize_key(token)
     # The adapter emits a command line that the parser will normalize again.
-    return "backspace" if sys.platform == "win32" and key == "delete" else key
+    return "backspace" if key == "delete" else key
 
 
 def _extract_xy(
@@ -259,7 +258,7 @@ def action_to_lines(
                 return [_unsupported_say(action, data, "invalid x/y for type")]
             lines.append(f"click {pt[0]} {pt[1]}")
         if data.get("clear_before_typing"):
-            lines.append("press ctrl+a" if sys.platform == "win32" else "press cmd+a")
+            lines.append("press ctrl+a")
             lines.append("press delete")
         text = data.get("text")
         if isinstance(text, str) and text:

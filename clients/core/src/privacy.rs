@@ -17,7 +17,7 @@ use crate::protocol::{AxElement, DisplayInfo};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TargetBinding {
     pub pid: u32,
-    /// OS process start time (Windows: creation FILETIME, Linux: /proc start ticks).
+    /// OS process start time (creation FILETIME).
     pub start_time: u64,
 }
 

@@ -15,7 +15,7 @@ use windows::core::{GUID, PWSTR, w};
 
 use crate::frame::{Bgra, to_bgr24};
 
-/// Same quality as the macOS client's frames.
+/// JPEG quality of the frames.
 pub const QUALITY: f32 = 0.7;
 
 pub struct Jpeg {

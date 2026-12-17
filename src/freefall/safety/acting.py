@@ -9,7 +9,7 @@ a terminal (public #63) cannot start a second agent behind the first one's
 back, however the command was typed (in pieces, from shell history, through
 an alias).
 
-The lock is flock on macOS and Linux and msvcrt.locking on Windows. Both
+The lock is flock on POSIX and msvcrt.locking on Windows. Both
 belong to the open file, so a run that crashes or is killed lets go at once,
 and two sessions in one brain exclude each other like two processes do.
 """
@@ -27,7 +27,7 @@ except ImportError:  # Windows: msvcrt.locking below instead
     fcntl = None
 try:
     import msvcrt
-except ImportError:  # macOS and Linux: fcntl.flock above
+except ImportError:  # POSIX: fcntl.flock above
     msvcrt = None
 
 FILE_NAME = "acting.lock"

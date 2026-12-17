@@ -1,9 +1,9 @@
 import asyncio
 from unittest.mock import patch
 
-from freefall.act.ax import AXElement
+from dataclasses import dataclass
 from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
+from freefall.act.dry_run import DryRunBackend
 from freefall.brain import Brain, BrainConfig, timing_table
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
@@ -14,6 +14,19 @@ from freefall.safety.killswitch import KillSwitch
 from freefall.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
+
+
+@dataclass
+class AXElement:
+    role: str
+    title: str
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+
+    def label(self) -> str:
+        return f"{self.role.removeprefix('AX')} {self.title!r}"
 
 
 def make(script, decider=None, delay=0.0, **cfg):

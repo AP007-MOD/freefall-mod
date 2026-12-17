@@ -33,14 +33,14 @@ def test_windows_capture_backend_selection():
 
     assert isinstance(backends.make_backend("auto"), backends.MSSBackend)
     assert isinstance(backends.make_backend("mss"), backends.MSSBackend)
-    with pytest.raises(backends.CaptureError, match="macOS-only"):
+    with pytest.raises(backends.CaptureError, match="unknown capture backend"):
         backends.make_backend("sck")
 
 
-def test_windows_doctor_permission_rows_need_no_macos_fixes():
-    from freefall.cli import _perm_checks_windows
+def test_windows_doctor_permission_rows():
+    from freefall.cli import _perm_checks
 
-    rows = _perm_checks_windows()
+    rows = _perm_checks()
     names = [name for name, _status, _why in rows]
     assert names == ["Screen capture", "Input injection", "Microphone"]
     assert all(status not in {"MISSING", "DENIED"} for _name, status, _why in rows)

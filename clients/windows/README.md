@@ -2,7 +2,7 @@
 
 The Windows client: the shared Rust core (`../core`) plus real Windows
 backends. One binary, `freefall-windows`, talks to the brain over the loopback
-WebSocket like the macOS app does.
+WebSocket.
 
 ```
 freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
@@ -26,7 +26,7 @@ Command results and replies go to stdout. The exit status is 0 when the task
 is done, when you stopped it with Esc twice, or when there was no `--text`
 (a connection check); 1 when the brain stopped the task, `--seconds` ran out
 first or the run failed (no brain, for one), with the reason on stderr; 2 for bad arguments, including a blank
-`--text`. The Linux client (`freefall-linux`) shares this runner.
+`--text`.
 
 Before a step you cannot undo (delete, send, pay, close), a box on top of the
 other windows asks you to Allow or Deny it. Deny is the default button, and no
@@ -85,7 +85,7 @@ $env:CARGO_TARGET_DIR = "C:\ft"
 
 Esc twice stops the session in every mode. Takeover (user input interrupting
 the agent) applies while commands run or the agent holds a key or button,
-and not in background or guide mode, as in the macOS app: the rest of the
+and not in background or guide mode: the rest of the
 batch never runs and held keys are let go.
 
 Esc twice may not reach Freefall while a window running as administrator
@@ -114,9 +114,9 @@ a new session there.
 ## Tests
 
 ```
-make test-windows      # every decision above, on any OS
-make check-windows     # the real backends type-check for x86_64-pc-windows-msvc, warnings denied
-make test-clients      # plus the real brain: tests/brain_platform.rs checks ctrl is planned for this client
+cargo test --locked --manifest-path clients/Cargo.toml
+# From another OS, type-check the real backends (no linker needed):
+cargo check --locked --manifest-path clients/Cargo.toml -p freefall-windows --all-targets --target x86_64-pc-windows-msvc
 ```
 
 `tests/e2e_windows.rs` runs on a real Windows desktop only (the
@@ -176,7 +176,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
   the build writes them with CRLF line ends. Apps and features lists Freefall
   with links to the project and its issues, and removes it.
-- **Install check.** The `msi` CI job and the release job run
+- **Install check.** The `msi` CI job runs
   `packaging/check-msi.ps1` on the runner after the build. It installs the
   MSI silently and checks the Apps and features entry (name, version,
   publisher, uninstall command), the Start menu entry and its target, the
@@ -197,10 +197,10 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   ("Microsoft Windows"), which Windows can report instead because it ships the
   same DLLs. The SHA-256 pin on the archive fixes the files themselves. A
   failed check lists every file that did not match.
-- **Hash-locked dependencies,** as the macOS DMG does: every dependency is an
+- **Hash-locked dependencies:** every dependency is an
   exact pin in `pyproject.toml` (with `pywin32`, mcp's Windows-only
   dependency, under a `sys_platform == 'win32'` marker), installed from
-  `scripts/brain-lock-windows.txt` (`python3 scripts/dmg_brain.py lock`
+  `scripts/brain-lock-windows.txt` (`python scripts/brain_lock.py lock`
   regenerates it with `uv pip compile --python-platform x86_64-pc-windows-msvc
   --generate-hashes`) with `--require-hashes --no-deps`, wheels only, from
   PyPI only, with `PIP_CONFIG_FILE` set to the null device and no `PIP_*`
@@ -210,8 +210,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   its `Lib\site-packages` through a throwaway build venv, and the brain itself
   is built offline (`--no-build-isolation --no-index`) with the locked
   setuptools.
-- **Only what the brain runs,** as the macOS DMG does (`PRUNE_SITE` in
-  `scripts/dmg_brain.py`). setuptools is left out after the build: its
+- **Only what the brain runs.** setuptools is left out after the build: its
   unsigned launchers would ship, and its `distutils-precedence.pth` would run
   at every brain start. Of pywin32 only what mcp imports stays: `pywintypes`,
   `win32api`, `win32con` and `win32job` (with `_win32sysloader` and the
@@ -234,7 +233,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   folder or the cargo home.
 
 It builds a file; it does not sign, upload or publish. The `msi` CI job runs it
-on every pull request, with Python 3.13 as the host.
+on every push, with Python 3.13 as the host.
 
 ```
 pwsh clients/windows/packaging/build-msi.ps1 -HostPython python

@@ -127,7 +127,7 @@ def test_return_on_the_focused_send_button_asks(monkeypatch):
 
 
 def test_return_in_a_search_field_still_runs(monkeypatch):
-    # A real search field: the Mac client reports the AXSearchField subrole
+    # A real search field: the client reports the AXSearchField subrole
     # as the role. A text field only labelled "Search" asks (dev #353).
     search = dict(FIELD, role="AXSearchField")
     ran, asked = run(monkeypatch, [search, SEND], 'type #1 "Jev"\npress return\ndone "searched"\n')

@@ -132,7 +132,7 @@ def configured_secrets() -> list[str]:
 
 def proxy_passwords() -> list[str]:
     """Passwords in the proxies this process would use (the *_PROXY env vars,
-    else the macOS system setting), raw and percent-decoded, so an error that
+    else the system setting), raw and percent-decoded, so an error that
     quotes one outside a URL is still scrubbed."""
     import urllib.request
     from urllib.parse import unquote, urlsplit

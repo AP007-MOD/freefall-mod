@@ -1,7 +1,6 @@
-"""Drive in Private mode (one shared app): system shortcuts and screenshot
-chords are refused before they reach the client, with the rest of that turn.
-Posted to the system they would type into Spotlight or the app switcher, or
-copy the whole screen for a later paste into the shared app."""
+"""Drive in Private mode (one shared app): system shortcuts are refused before
+they reach the client, with the rest of that turn. Posted to the system they
+would type into Start or the app switcher."""
 
 import asyncio
 
@@ -10,7 +9,7 @@ from brain_host import as_brain_host
 from test_brain import make
 from test_server import client
 
-from freefall.brain.loop import private_drive_shortcut
+from freefall.brain.loop import global_shortcut
 from freefall.commands import parse_line
 
 
@@ -18,70 +17,33 @@ def press(keys):
     return parse_line(f"press {keys}", width=100, height=100)
 
 
-@pytest.mark.parametrize(
-    "keys",
-    [
-        "cmd+space",
-        "cmd+tab",
-        "cmd+shift+tab",
-        "option+cmd+space",
-        "cmd+shift+3",
-        "cmd+shift+4",
-        "cmd+shift+5",
-        "cmd+ctrl+shift+3",
-        "cmd+ctrl+shift+4",
-        "ctrl+shift+cmd+5",
-        "rightcmd+shift+3",
-    ],
-)
-def test_private_drive_refuses_system_shortcuts_and_screenshots(keys):
-    assert private_drive_shortcut(press(keys), "macos"), keys
+@pytest.mark.parametrize("keys", ["win", "win+s", "win+r", "win+tab", "alt+tab", "alt+shift+tab", "ctrl+esc"])
+def test_system_shortcuts_are_recognised(keys):
+    assert global_shortcut(press(keys)), keys
 
 
-@pytest.mark.parametrize("keys", ["cmd+3", "cmd+shift+6", "cmd+v", "cmd+c", "shift+3", "cmd+shift+t", "return"])
+@pytest.mark.parametrize("keys", ["ctrl+l", "alt+f4", "ctrl+space", "ctrl+v", "return"])
 def test_ordinary_shortcuts_still_run(keys):
-    assert not private_drive_shortcut(press(keys), "macos"), keys
-    assert not private_drive_shortcut(parse_line('type "cmd+shift+3"', width=100, height=100), "macos")
+    assert not global_shortcut(press(keys)), keys
+    assert not global_shortcut(parse_line('type "win+r"', width=100, height=100))
 
 
-def test_a_screenshot_chord_is_refused_with_the_rest_of_its_turn(monkeypatch):
-    as_brain_host(monkeypatch, "macos")
-    scripts = [
-        'press cmd+ctrl+shift+3\npress cmd+v\ndone "pasted"\n',
-        'type "hello"\ndone "typed"\n',
-    ]
+def test_a_system_shortcut_is_refused_with_the_rest_of_its_turn(monkeypatch):
+    as_brain_host(monkeypatch, "windows")
     brain, provider, backend, _ = make(
-        scripts,
+        ['press win+r\ntype "cmd"\npress return\ndone "ran"\n', 'done "ok"\n'],
         private_drive=True,
-        platform="macos",
+        platform="windows",
         app_client=True,
         app_response_timeout_s=0.05,
         early_done_threshold=None,
     )
     brain.cfg.dry_run = False
-    result = asyncio.run(brain.run("put a screenshot in the note"))
-    # Neither the chord nor the paste after it reached the client.
-    keys = [e.key for e in backend.posted if e.kind == "key_down"]
-    assert "3" not in keys and "v" not in keys
+    result = asyncio.run(brain.run("open the run box"))
+    assert backend.posted == [] and result.turns == 2
     ctx2 = provider.calls[1]["messages"][1].content
-    assert "refused: in Private mode keys go only to the shared app" in ctx2
+    assert "refused: in Private mode system shortcuts and screenshots are not sent" in ctx2
     assert "(skipped: an earlier line was refused)" in ctx2
-    assert result.turns == 2
-
-
-def test_spotlight_is_refused_in_private_drive(monkeypatch):
-    as_brain_host(monkeypatch, "macos")
-    brain, provider, backend, _ = make(
-        ['press cmd+space\ntype "Terminal"\npress return\ndone "ok"\n', 'done "ok"\n'],
-        private_drive=True,
-        platform="macos",
-        app_client=True,
-        app_response_timeout_s=0.05,
-        early_done_threshold=None,
-    )
-    brain.cfg.dry_run = False
-    asyncio.run(brain.run("open Terminal"))
-    assert backend.posted == []
 
 
 def test_the_session_sets_private_drive_only_for_drive_with_a_shared_app():

@@ -1,11 +1,11 @@
 //! Client-side safety: Esc twice stops everything, user input interrupts the
 //! agent, the session mode gates every command, and confirmations default to
-//! deny. Mirrors `KillSwitch` and `InputArbiter` in the Swift client.
+//! deny.
 
 use crate::protocol::Mode;
 
 /// Tag put on every input event the agent posts, so the monitor can tell agent
-/// input from the user's. Same value as the Python core and the Swift client.
+/// input from the user's. Same value as the Python core.
 pub const EVENT_TAG: i64 = 0x05C7_D1FE;
 
 #[derive(Debug, Clone, Default)]
@@ -149,7 +149,7 @@ pub fn check_mode(session_mode: Mode, cmd_mode: Option<Mode>, drive_consent: boo
     match session_mode {
         Mode::DryRun => Ok(()),
         // Defense in depth: the brain never sends acting lines in guide, and
-        // the client refuses them anyway (like the Swift Executor).
+        // the client refuses them anyway.
         Mode::Guide => Err("bad_command: guide mode never acts".into()),
         Mode::Background if !bound => Err("no_target_app".into()),
         Mode::Background => Ok(()),

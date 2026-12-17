@@ -54,7 +54,7 @@ MAX_LINES_PER_CALL = 24
 MAX_LINE_CHARS = 2000
 
 TOOL_DESCRIPTION = (
-    "Hand Freefall the next command lines to run on the user's Mac. Each string is one command in the "
+    "Hand Freefall the next command lines to run on the user's computer. Each string is one command in the "
     'Freefall grammar from your instructions (for example: press cmd+t, click 412 230, type "hello", '
     'done "summary"). Freefall checks every line with its safety gate before anything happens.'
 )
@@ -119,7 +119,7 @@ _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 _V1_APPROVALS = {"execCommandApproval", "applyPatchApproval"}
 _V2_APPROVALS = {"item/commandExecution/requestApproval", "item/fileChange/requestApproval"}
 
-SIGN_IN_HINT = "Run `codex login` in Terminal and choose Sign in with ChatGPT."
+SIGN_IN_HINT = "Run `codex login` in a terminal and choose Sign in with ChatGPT."
 INSTALL_HINT = (
     "Freefall could not find a trusted Codex CLI. Install it yourself (see developers.openai.com/codex), "
     "run `codex login`, or set codex_bin / FREEFALL_CODEX_BIN to its absolute path."

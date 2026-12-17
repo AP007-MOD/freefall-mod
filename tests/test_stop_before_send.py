@@ -20,7 +20,7 @@ import time
 import pytest
 
 from freefall.act.executor import Executor, ExecResult
-from freefall.act.quartz import DryRunBackend
+from freefall.act.dry_run import DryRunBackend
 from freefall.brain import Brain, BrainConfig
 from freefall.brain.loop import ANSWER_GRACE_S, RETURN_KEYCODES, ActionTiming
 from freefall.capture.ring import FrameRing

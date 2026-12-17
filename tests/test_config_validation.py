@@ -41,9 +41,8 @@ def test_quoted_number_is_rejected_at_load_time(tmp_path):
 
 
 def test_string_for_a_list_field_is_rejected(tmp_path):
-    # Before: the string is iterated character by character as bundle ids.
-    with pytest.raises(ValueError, match="exclude_bundle_ids"):
-        load_config(write(tmp_path, 'exclude_bundle_ids = "com.apple.Safari"\n'))
+    with pytest.raises(ValueError, match="allowed_providers"):
+        load_config(write(tmp_path, 'allowed_providers = "openai"\n'))
 
 
 def test_string_for_a_boolean_field_is_rejected(tmp_path):
@@ -65,28 +64,17 @@ def test_integer_is_accepted_for_a_float_field(tmp_path):
 
 
 def test_env_list_ignores_spaces_around_commas(tmp_path, monkeypatch):
-    """A space after a comma is how people write lists. The second id was
-    stored as " com.two", which never matches the real bundle id, so that
-    app stayed in the screenshot."""
-    monkeypatch.setenv("FREEFALL_EXCLUDE_BUNDLE_IDS", "com.one, com.two, , com.three")
+    """A space after a comma is how people write lists."""
     monkeypatch.setenv("FREEFALL_ALLOWED_PROVIDERS", "openai, anthropic")
     cfg = load_config(write(tmp_path, ""))
-    assert cfg.exclude_bundle_ids == ["com.one", "com.two", "com.three"]
     assert cfg.allowed_providers == ["openai", "anthropic"]
 
 
 def test_valid_values_still_load(tmp_path):
-    cfg = load_config(
-        write(
-            tmp_path,
-            'provider = "fake:demo"\nmax_turns = 3\nfps = 2.5\ndry_run = false\n'
-            'exclude_bundle_ids = ["com.apple.Safari"]\n',
-        )
-    )
-    assert (cfg.provider, cfg.max_turns, cfg.fps, cfg.dry_run, cfg.exclude_bundle_ids) == (
+    cfg = load_config(write(tmp_path, 'provider = "fake:demo"\nmax_turns = 3\nfps = 2.5\ndry_run = false\n'))
+    assert (cfg.provider, cfg.max_turns, cfg.fps, cfg.dry_run) == (
         "fake:demo",
         3,
         2.5,
         False,
-        ["com.apple.Safari"],
     )

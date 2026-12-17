@@ -45,8 +45,8 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
         ("one more page", "scroll", dict(pages=1.0)),
         ("next tab", "press", dict(keys=("control", "tab"))),
         ("go to the previous tab", "press", dict(keys=("control", "shift", "tab"))),
-        ("zoom in", "press", dict(keys=("cmd", "="))),
-        ("zoom out", "press", dict(keys=("cmd", "-"))),
+        ("zoom in", "press", dict(keys=("control", "="))),
+        ("zoom out", "press", dict(keys=("control", "-"))),
         ("press cmd+t", "press", dict(keys=("cmd", "t"))),
         # Any whitespace after the verb, not just a literal space (#422):
         # pasted text with a tab or nonbreaking space is still this command.
@@ -81,7 +81,7 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
     ],
 )
 def test_grammar_matches(text, kind, extra):
-    m = instant.match(text, platform="macos")  # cmd zoom; ctrl off macOS (test_platform.py)
+    m = instant.match(text, platform="windows")
     assert m is not None and m.kind == kind
     for k, v in extra.items():
         assert getattr(m, k) == v
@@ -179,11 +179,11 @@ def test_a_page_is_most_of_the_frame_height_and_another_page_repeats_it():
 def test_plan_lines_parse_and_pass_through_the_gate():
     lines = []
     for text in ["scroll down", "next tab", "zoom in", "press cmd+t", "type hi", "open Safari"]:
-        lines += instant.plan(instant.match(text, platform="macos"), 640, 400)
+        lines += instant.plan(instant.match(text, platform="windows"), 640, 400)
     assert lines == [
         "scroll 320 200 0 360",
         "press control+tab",
-        "press cmd+=",
+        "press control+=",
         "press cmd+t",
         'type "hi"',
         'open "Safari"',
@@ -203,7 +203,7 @@ def test_plan_lines_parse_and_pass_through_the_gate():
     assert instant.plan(instant.match("scroll up"), 640, 400, (5, 6)) == ["scroll 5 6 0 -360"]
 
 
-@pytest.mark.parametrize("platform", ["macos", "windows"])
+@pytest.mark.parametrize("platform", ["windows"])
 def test_open_is_a_gated_command(monkeypatch, platform):
     # The client's own platform, with its brain on the same machine.
     as_brain_host(monkeypatch, platform)

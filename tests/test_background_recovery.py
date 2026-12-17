@@ -17,7 +17,7 @@ import asyncio
 
 import pytest
 
-from freefall.brain.prompt import BACKGROUND_HINT, system_prompt
+from freefall.brain.prompt import system_prompt
 from freefall.decide.fake import FakeDecider
 from freefall.providers.fake import FakeProvider
 from freefall.server.dispatch import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
@@ -74,10 +74,6 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
             assert not s.stopped
 
     asyncio.run(run())
-    system, context = seen[0]
-    # The app client's prompt offers open "Name" and no longer sends the model to Spotlight.
-    assert 'open "Name"' in system and "cmd+space opens Spotlight" not in system
-    assert BACKGROUND_HINT in context
     # The second turn was told what happened and what to do instead.
     feedback = seen[1][1]
     assert "press cmd+l did not run (no_target_app)" in feedback and 'open "App name"' in feedback
@@ -118,7 +114,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     [
         (['open "Missing"'], ['open "Missing"']),
         (["click 10 10", 'open "Missing"'], ["click 10 10", 'open "Missing"']),
-        (["click 10 10", "press cmd+space"], ["click 10 10"]),
+        (["click 10 10", "press win+r"], ["click 10 10"]),
     ],
 )
 def test_refusal_gets_a_retry_even_if_early_step_done_would_pass(monkeypatch, first, sent):
@@ -206,13 +202,6 @@ def test_recoverable_table_and_prompts():
         assert recoverable("no_target_app", mode) is None
     for error in ("stale_target", "open_failed", "", None, "deny"):
         assert recoverable(error, "background") is None
-    # The terminal runner has no open command: its prompt is unchanged.
-    assert "cmd+space opens Spotlight" in system_prompt(platform="macos")
-    app = system_prompt(platform="macos", app_client=True)
-    assert "Spotlight (cmd+space)" in app and "cmd+tab switches apps" not in app
-    for platform in ("windows", "linux"):
-        assert system_prompt(platform=platform, app_client=True) == system_prompt(platform=platform)
-    assert system_prompt(platform="macos", app_client=True, guide=True) == system_prompt(platform="macos", guide=True)
 
 
 async def run_tasks(ws, s, texts, via="user"):
@@ -358,7 +347,6 @@ def test_copy_sends_the_region_of_the_frame_as_a_picture(monkeypatch):
             await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
-    assert "copy X Y W H" in seen[0][0]
 
 
 def test_copy_grammar():
@@ -400,10 +388,9 @@ def test_drive_uses_the_display_name_reported_for_an_opened_app(monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["background", "drive"])
-def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(monkeypatch, mode):
+def test_an_opened_apps_name_never_changes_the_shared_app(monkeypatch, mode):
     """A localized name only changes which app `open` targets. What the client
-    reports back never touches the --exclude-app bundle list, the app Private
-    mode shares, or what is captured; Background drops the name entirely."""
+    reports back never touches the app Private mode shares or what is captured; Background drops the name entirely."""
     from freefall.server.dispatch import WireSink
 
     as_brain_host(monkeypatch, "macos")
@@ -424,7 +411,6 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
             create["drive_consent"] = True
         async with client(mode, **create) as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            s.cfg.exclude_bundle_ids = ["com.example.hidden"]
             await send(ws, "input.text.append", text="Partagé")
             cmd = (await until(ws, "computer.commands"))["cmds"][0]
             assert cmd["line"] == 'open "Partagé"' and cmd["mode"] == mode
@@ -440,7 +426,6 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
             await ack(ws, last)
             await until(ws, "task.updated", state="done")
             assert s.target_app == "FixtureApp" and s.capture_mode == "app"
-            assert s.cfg.exclude_bundle_ids == ["com.example.hidden"]
 
     asyncio.run(run())
     opened = [r for r in results if r.command.verb == "open"]

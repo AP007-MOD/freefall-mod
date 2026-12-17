@@ -11,13 +11,12 @@ validates against the schema; binary frames carry media with a 13-byte header
 - `$defs/Envelope`: the envelope, the list of event types, and which `data`
   schema each type uses. Brain frames always carry `id`, `session` and `ts`.
 - One `$defs` entry per payload, with `x-events` (the event names that use it),
-  `x-direction` (`client-to-brain` or `brain-to-client`), `x-swift` (the
-  Swift type) and `examples`.
+  `x-direction` (`client-to-brain` or `brain-to-client`) and `examples`.
 - `x-media`, `x-modes` (`dry-run` is the default), `x-capabilities`,
   `x-client-errors` and `x-observed-via`: the enumerations clients share.
 - `x-draw`: drawing on screen (shapes, ink, the answer card): the lines, options,
-  limits and user controls. The macOS client implements it; Windows and Linux
-  are marked TODO there and do not send the `draw` capability yet.
+  limits and user controls. The Windows client does not draw yet, so it does
+  not send the `draw` capability.
 
 Unknown fields are rejected (`additionalProperties: false`), so a field added
 on one side and not here fails the tests.
@@ -27,18 +26,15 @@ on one side and not here fails the tests.
 | Implementation | Test |
 |---|---|
 | Python brain | `tests/test_protocol_spec.py`: the events the brain receives and emits match the spec, emitted keyword fields are known, every frame of a fake dry-run session validates, the media header and modes match |
-| Swift client | `tests/test_protocol_spec.py` reads `Protocol.swift` (events, fields, JSON types, what may be null); `ProtocolSpecTests.swift` decodes every example into the Swift types |
-| Rust clients | `clients/core/tests/spec.rs`: events, media header, modes, client payload keys, brain examples parse |
-| Rust brain | `clients/protocol/tests/spec.rs`: every client example decodes for each of its events, every payload accepts all of its schema's properties and rejects unknown ones |
-
-`make test-protocol` runs all four.
+| Windows client | `clients/core/tests/spec.rs`: events, media header, modes, client payload keys, brain examples parse |
+| Brain-side Rust types | `clients/protocol/tests/spec.rs`: every client example decodes for each of its events, every payload accepts all of its schema's properties and rejects unknown ones |
 
 ## Changing the protocol
 
 1. Edit the schema first, with an example for any new payload.
-2. Update the brain, the Swift client and `clients/protocol/src/` (`lib.rs`
-   for the clients, `brain.rs` for what the brain receives).
-3. `make test-protocol`. A new optional field keeps v1; removing or renaming a
+2. Update the brain and `clients/protocol/src/` (`lib.rs`
+   for the client, `brain.rs` for what the brain receives).
+3. Run the tests. A new optional field keeps v1; removing or renaming a
    field, or changing what a field means, needs v2 at a new path.
 
 ## Rules every client keeps
@@ -46,9 +42,8 @@ on one side and not here fails the tests.
 - Dry-run is the default mode: plan every event, post nothing.
 - Guide mode never acts: the client itself refuses every input-posting line
   (click, press, type, element lines) in a guide session, whatever the brain sends.
-- `session.create.platform` (`macos`, `windows`, `linux`; absent: the brain
-  assumes its own OS) tells the brain which keyboard to plan for: ctrl
-  shortcuts on Windows and Linux, where `cmd` is the Windows or Super key.
+- `session.create.platform` (`windows`; absent: the brain assumes its own
+  OS) tells the brain which keyboard to plan for. `cmd` is the Windows key.
 - Full-screen capture is the default; Private mode binds to one app instance
   (pid plus start time) and fails closed (no window, no frame; a foreign frame
   or a reused pid stops capture for good).

@@ -57,23 +57,23 @@ def test_no_signature_is_offered_as_a_place_to_draw():
     assert "signature box)" not in DRAW_IN_APP
 
 
-@pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
+@pytest.mark.parametrize("platform", ["windows"])
 @pytest.mark.parametrize("draw", [True, False])
 def test_the_acting_prompt_never_draws_a_signature_without_confirmation(platform, draw):
-    prompt = system_prompt(platform=platform, app_client=True, draw=draw)
+    prompt = system_prompt(platform=platform, draw=draw)
     assert "Never draw a signature or initials" in prompt
     assert "that signs for the user" in prompt
     assert "only after the user explicitly confirms" in prompt
 
 
-@pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
+@pytest.mark.parametrize("platform", ["windows"])
 def test_the_prompt_states_the_limits_the_code_enforces(platform):
-    prompt = system_prompt(platform=platform, app_client=True)
+    prompt = system_prompt(platform=platform)
     assert f"at most {MAX_STROKES_PER_TURN} strokes and {MAX_STROKE_POINTS} move points in one stroke" in prompt
 
 
 def test_guide_mode_gets_neither_line():
-    prompt = system_prompt(guide=True, platform="macos")
+    prompt = system_prompt(guide=True, platform="windows")
     assert "signature" not in prompt.lower() and "strokes" not in prompt
 
 

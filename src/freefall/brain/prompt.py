@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
-from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
+from ..platforms import local_platform, resolve_platform
 from ..types import Frame
 
 # Sequences in a user's note that could pass for prompt structure: code fences,
@@ -28,20 +28,12 @@ def plain_note(text: str) -> str:
         out = cleaned
 
 
-_MAC_SHORTCUTS = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps.
-- Use app menus by keyboard, never by clicking the menu bar (in drive mode that click is refused): press the item's shortcut (cmd+o, cmd+s, cmd+,), or press cmd+shift+/ to search the Help menu, type the item name, then press down and return."""
-# Off macOS the shortcut key is ctrl; `cmd` (alias win) is the Windows or Super key.
+# ctrl is the shortcut key; `cmd` (alias win) is the Windows key.
 _WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
 - On this computer ctrl is the shortcut key. win (also called cmd) is the Windows key: press it alone, never in a shortcut.
 - Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
 - Shift+Delete deletes files permanently and asks for confirmation. Never use destructive cmd or PowerShell commands."""
-_LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
-- On this computer ctrl is the shortcut key. win (also called cmd) is the Super key: press it alone, never in a shortcut.
-- Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
-- Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
-- Shift+Delete deletes files permanently in file managers. Never use destructive shell commands."""
-
 _TEMPLATE = """You are Freefall, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
@@ -105,43 +97,8 @@ answer "text"                             (a written answer card: full detail, \
 - When the user asks a question instead of giving a task, write the answer in full with answer "...", then done.
 """
 
-_PROMPTS = {
-    "macos": _TEMPLATE.format(
-        os_name="macOS", modifier="cmd", shortcuts=_MAC_SHORTCUTS, draw=DRAW_SECTION, draw_in_app=DRAW_IN_APP
-    ),
-    "windows": _TEMPLATE.format(
-        os_name="Windows", modifier="ctrl", shortcuts=_WINDOWS_SHORTCUTS, draw=DRAW_SECTION, draw_in_app=DRAW_IN_APP
-    ),
-    "linux": _TEMPLATE.format(
-        os_name="Linux", modifier="ctrl", shortcuts=_LINUX_SHORTCUTS, draw=DRAW_SECTION, draw_in_app=DRAW_IN_APP
-    ),
-}
-
-
-def _platform_prompt(platform: str | None = None) -> str:
-    return _PROMPTS[resolve_platform(platform)]
-
-
-SYSTEM_PROMPT = _platform_prompt()
-
-# With the Freefall app as the client, `open "Name"` opens and switches apps in
-# every mode. The terminal runner has no such command and keeps Spotlight.
-_MAC_SPOTLIGHT_LINE = """- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+tab switches apps."""
-_MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write open "Name" (open "Safari", open "TextEdit", open "Downloads"). Never use Spotlight (cmd+space) or cmd+tab for that: system-wide shortcuts do not reach the app you are working in.
-- Prefer keyboard shortcuts inside an app: cmd+l focuses a browser address bar, cmd+t opens a new tab, cmd+n a new window or document."""
-OPEN_COMMAND_LINE = (
-    'open "https://example.com" or open "mailto:user@example.com" (draft only, never sends; encode spaces as %20)\n'
-    'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'
-    "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)\n"
-)
-
-# Background mode acts inside one app at a time without the user's focus or
-# pointer. Said every turn, because a model's habit is Spotlight first.
-BACKGROUND_HINT = (
-    "Mode: background. You act inside app windows while the user keeps their own pointer and keyboard focus. "
-    "Keys go to the app you last opened or clicked in, so system-wide shortcuts (Spotlight, the app switcher, "
-    'Mission Control) do nothing: open or switch apps with open "Name", and click inside a window before '
-    "typing or pressing keys there."
+SYSTEM_PROMPT = _TEMPLATE.format(
+    os_name="Windows", modifier="ctrl", shortcuts=_WINDOWS_SHORTCUTS, draw=DRAW_SECTION, draw_in_app=DRAW_IN_APP
 )
 
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
@@ -164,7 +121,7 @@ focus #N                  (focus element #N)
 """
 
 
-GUIDE_PROMPT = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on their Mac. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_PROMPT = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on their Windows computer. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -195,7 +152,7 @@ How to answer:
 
 # Guide for clients that cannot draw shapes, cards or ink (no `draw`
 # capability): say, point and the four v1 ink lines.
-GUIDE_PROMPT_V1 = """You are Freefall in Guide mode: a patient buddy who shows the user how to do things on their Mac. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_PROMPT_V1 = """You are Freefall in Guide mode: a patient buddy who shows the user how to do things on their Windows computer. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -241,11 +198,9 @@ def _language_hint(language: str) -> str:
     return LANGUAGE_PROMPT.format(name=language_name(language))
 
 
-def _guide_prompt(platform: str, draw: bool = True) -> str:
+def _guide_prompt(draw: bool = True) -> str:
     prompt = GUIDE_PROMPT if draw else GUIDE_PROMPT_V1
-    if platform == "macos":
-        return prompt
-    return prompt.replace("things on their Mac", f"things on their {PLATFORM_NAMES[platform]} computer")
+    return prompt
 
 
 def system_prompt(
@@ -256,21 +211,17 @@ def system_prompt(
     guide: bool = False,
     platform: str | None = None,
     language: str = "",
-    app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
-    app_client: the Freefall app executes the lines (it has `open "Name"`):
-    on macOS the prompt lists it and stops suggesting Spotlight.
-
     pointer: add the `point "..."` line. Its instruction carries no
     coordinates, so it reads the same in every space.
     elements: add the element commands (only when this turn has a table).
     guide: the teaching prompt (Guide mode): say, point and ink only.
-    platform: the client's OS (session.create): ctrl shortcuts on windows and
-    linux. None: the brain's own OS.
+    platform: the client's OS (session.create): ctrl shortcuts.
+    None: the brain's own OS.
     language: the user's spoken language (ISO 639-1, "" = not set): adds a
     hint so requests in that language are read as such.
     draw: the client draws shapes, cards and ink (capability `draw`); off:
@@ -278,12 +229,8 @@ def system_prompt(
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
     """
-    platform = resolve_platform(platform)
-    prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
-    if app_client and not guide and platform == "macos":
-        prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
-            "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
-        )
+    resolve_platform(platform)  # an unknown one is an error
+    prompt = _guide_prompt(draw) if guide else SYSTEM_PROMPT
     if not draw:
         prompt = prompt.replace(DRAW_SECTION, "")
     if space == "norm1000":

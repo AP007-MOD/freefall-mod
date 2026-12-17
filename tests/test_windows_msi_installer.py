@@ -20,9 +20,7 @@ WXS_TEXT = (PKG / "Freefall.wxs").read_text(encoding="utf-8")
 SCRIPT = (PKG / "build-msi.ps1").read_text(encoding="utf-8")
 START = (PKG / "freefall.cmd").read_text(encoding="utf-8")
 CHECK = (PKG / "check-msi.ps1").read_text(encoding="utf-8")
-WORKFLOWS = {
-    name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml")
-}
+WORKFLOWS = {name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml",)}
 W = "{http://wixtoolset.org/schemas/v4/wxs}"
 UI = "{http://wixtoolset.org/schemas/v4/wxs/ui}"
 
@@ -254,8 +252,8 @@ def test_mcp_needs_no_more_of_pywin32_than_is_kept():
 def test_the_lock_tool_reads_and_writes_utf8():
     # The Windows build runs check-lock and check-report, where the default
     # encoding is the ANSI code page.
-    tool = (ROOT / "scripts/dmg_brain.py").read_text(encoding="utf-8")
+    tool = (ROOT / "scripts/brain_lock.py").read_text(encoding="utf-8")
     calls = re.findall(r"\.(?:read|write)_text\((.*)", tool)
-    assert len(calls) >= 8
+    assert len(calls) >= 5
     for call in calls:
         assert 'encoding="utf-8"' in call, call

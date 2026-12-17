@@ -141,7 +141,7 @@ impl Held {
         &self.keys
     }
     /// Names for `computer.input.nack` `released` and `client.state` `held`
-    /// (the macOS client's names: keys, then mouse_left and friends).
+    /// (keys, then mouse_left and friends).
     pub fn names(&self) -> Vec<String> {
         self.keys
             .iter()

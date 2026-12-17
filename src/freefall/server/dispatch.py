@@ -8,7 +8,7 @@ from io import BytesIO
 
 from PIL import Image
 from .. import draw
-from ..act.quartz import DryRunBackend
+from ..act.dry_run import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
@@ -143,7 +143,7 @@ class WireGate(SafetyGate):
 
     def reported_held(self) -> set[str]:
         """Keys the client says are down (client.state `held`), named as the
-        gate names them (mouse_left is the mouse). The Windows and Linux
+        gate names them (mouse_left is the mouse). The
         clients send ctrl, alt and win, the gate's rules say control, option
         and cmd, so each name goes through normalize_key and loses its side
         (rightctrl is control). A report the gate cannot read counts as every
@@ -228,7 +228,7 @@ VENDOR_NAMES = {
 class MissingKey(ValueError):
     """The chosen model needs an API key that is not set (code `missing_key`).
 
-    The message leads with "No key for <provider>." so it survives the Mac
+    The message leads with "No key for <provider>." so it survives the client
     overlay's 40 characters."""
 
     def __init__(self, vendor: str, env: str):
@@ -354,7 +354,7 @@ class WireSink(Executor):
 # the real pointer and keyboard are in play.
 RECOVERY_HINTS = {
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
-    "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
+    "inside one of its windows first; system-wide shortcuts such as Start do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
     "in an app that is already open.",
     "off_target_app": "this session is limited to one app, so another app or a folder cannot be opened. Do the "

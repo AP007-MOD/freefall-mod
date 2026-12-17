@@ -3,7 +3,7 @@
 //! `clients/core/tests/spec.rs` checks the client side of this file against
 //! it and `clients/protocol/tests/spec.rs` the brain side ([`brain`]).
 //!
-//! The client payload types below are what the Windows and Linux clients
+//! The client payload types below are what the Windows client
 //! send (a subset of each schema). [`brain`] holds what the brain receives:
 //! every field of every client-to-brain payload.
 
@@ -32,7 +32,7 @@ pub mod ev {
     pub const LIVE_STOP: &str = "live.stop";
     pub const AX_RESULT: &str = "ax.result";
     pub const AX_ELEMENTS: &str = "ax.elements";
-    /// macOS app companion events; this skeleton does not send them yet.
+    /// Companion events; this skeleton does not send them yet.
     pub const MEMORY_SET: &str = "memory.set";
     pub const ROUTINES_SET: &str = "routines.set";
     pub const ANSWER_INSERT: &str = "answer.insert";
@@ -139,17 +139,15 @@ impl Mode {
 }
 
 /// `platform` in session.create: which keyboard the planner writes for
-/// (ctrl shortcuts on Windows and Linux, cmd on macOS).
+/// (ctrl shortcuts on Windows). The brain still accepts the other two names.
 pub const PLATFORMS: [&str; 3] = ["macos", "windows", "linux"];
 
 /// The platform a client binary declares, from its name: "freefall-windows/…"
-/// is windows, "freefall-linux/…" linux. Other names (tests) declare none and
-/// the brain assumes macOS.
+/// is windows. Other names (tests) declare none and the brain assumes its own OS.
 pub fn platform_of(client_name: &str) -> Option<&'static str> {
     let base = client_name.split('/').next().unwrap_or_default();
     match base {
         "freefall-windows" => Some("windows"),
-        "freefall-linux" => Some("linux"),
         _ => None,
     }
 }
@@ -190,7 +188,7 @@ pub struct SessionCreate {
     pub capabilities: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drive_consent: Option<bool>,
-    /// macos, windows or linux; absent: the brain assumes its own OS.
+    /// windows; absent: the brain assumes its own OS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
 }
@@ -429,7 +427,7 @@ impl BrainEvent {
             ev::LABEL_UPDATED => BrainEvent::Label(data(&env)?),
             ev::COMMANDS => {
                 let mut batch: Commands = data(&env)?;
-                // As on Swift, the batch supplies only missing frame references.
+                // The batch supplies only missing frame references.
                 // The session still handles legacy seq and validates the mapping.
                 if let Some(seq) = batch.frame_seq {
                     for cmd in &mut batch.cmds {
@@ -478,7 +476,6 @@ mod tests {
     #[test]
     fn platform_comes_from_the_client_binary() {
         assert_eq!(platform_of("freefall-windows/0.1"), Some("windows"));
-        assert_eq!(platform_of("freefall-linux/0.1"), Some("linux"));
         assert_eq!(platform_of("freefall-test/0.1"), None);
         assert_eq!(platform_of("freefall-windows-evil/0.1"), None);
         assert!(PLATFORMS.contains(&"windows"));

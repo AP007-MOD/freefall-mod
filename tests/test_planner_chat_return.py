@@ -178,7 +178,7 @@ def test_return_into_a_text_input_asks_whatever_the_score(monkeypatch, keys, fie
 @pytest.mark.parametrize(
     "field",
     [
-        el(1, "AXSearchField", "Messages", 0, 0),  # the Mac client reports the AXSearchField subrole as the role
+        el(1, "AXSearchField", "Messages", 0, 0),  # the client reports the AXSearchField subrole as the role
         el(1, "AXTextField", None, 0, 0, id="WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD"),  # Safari
         el(1, "AXTextField", "Address and search bar", 0, 0),  # Chrome, Edge
         el(1, "field", "Address and search bar", 0, 0),  # Chrome on Windows
@@ -470,7 +470,7 @@ def test_a_line_that_may_bring_another_app_forward_ends_the_exemption(monkeypatc
     "script, before",
     [
         # Review round 2: a scroll over another app's window (Slack behind
-        # Notes) makes the Mac client's Background keys go there.
+        # Notes) makes the client's Background keys go there.
         ['click 20 78\nscroll 110 10 0 3\npress return\ndone "x"\n', 2],
         ['click 20 78\nscroll 110 10 0 3\ntype "hi"\npress return\ndone "x"\n', 3],
         ['click 20 78\nmove 110 10\ntype "hi"\npress return\ndone "x"\n', 3],

@@ -29,8 +29,7 @@ pub struct ClientConfig {
     pub scope: CaptureScope,
     pub drive_consent: bool,
     pub confirm: ConfirmPolicy,
-    /// `platform` in session.create (macos, windows, linux): the brain plans
-    /// ctrl shortcuts on Windows and Linux. From the client name by default.
+    /// `platform` in session.create (windows). From the client name by default.
     pub platform: Option<String>,
 }
 
@@ -359,7 +358,7 @@ impl<T: Transport> Client<T> {
             BrainEvent::SessionCreated(c) => self.session = Some(c.session.clone()),
             BrainEvent::Label(l) => {
                 if matches!(l.label.as_str(), "Paused" | "Listening") {
-                    // The task ended. As on macOS, what is left never runs and
+                    // The task ended: what is left never runs and
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();
                     self.wake = None;
@@ -731,7 +730,7 @@ impl<T: Transport> Client<T> {
     /// Feed one user input event from the OS monitor. Esc twice stops the
     /// session for good; other user input NACKs what is in flight.
     ///
-    /// Takeover follows the macOS client: it applies while commands are in
+    /// Takeover applies while commands are in
     /// flight or the agent holds a key or button, and not in background or
     /// guide mode (the user keeps working elsewhere there). Esc twice applies
     /// in every mode. Both let go of whatever the agent holds.

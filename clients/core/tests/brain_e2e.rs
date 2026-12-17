@@ -3,7 +3,7 @@
 //! this machine is captured or touched.
 //!
 //! Runs when FREEFALL_PYTHON points at a Python with the brain installed
-//! (`make test-clients` sets it); skipped otherwise.
+//! (see the README); skipped otherwise.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;

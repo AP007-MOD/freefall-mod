@@ -10,7 +10,7 @@ import ctypes
 import sys
 
 # Marks our own injected events in dwExtraInfo so the input hook can tell
-# agent input from real user input, like Quartz's kCGEventSourceUserData tag.
+# agent input from real user input.
 OUR_TAG = 0x05C7D1FE
 
 _DPI_AWARE = False

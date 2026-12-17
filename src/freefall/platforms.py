@@ -1,22 +1,20 @@
-"""The client's OS, from `platform` in session.create: macos, windows, linux.
+"""The client's OS, from `platform` in session.create.
 
-It decides which keyboard the planner writes for (ctrl shortcuts on Windows
-and Linux, where `cmd` is the Windows or Super key), which key combos the
-safety gate treats as deleting or as plain navigation, and which shell text
-it denies. A client that names no platform gets the brain's own OS.
+This fork ships a Windows client and planner only. The other two names stay
+because the safety gate's shared rules, and the tests that hold them, are
+written per platform (safety/gate.py).
 """
 
 from __future__ import annotations
 
-import sys
 
 PLATFORMS = ("macos", "windows", "linux")
 PLATFORM_NAMES = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}
 
 
 def local_platform() -> str:
-    """The brain's own OS: Windows when it runs there, else macOS."""
-    return "windows" if sys.platform == "win32" else "macos"
+    """The brain's own OS."""
+    return "windows"
 
 
 def resolve_platform(platform: str | None) -> str:

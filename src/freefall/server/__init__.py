@@ -228,7 +228,7 @@ async def _start_windows_control(hub, path):
 
 class _ProbeFilter(logging.Filter):
     """Drop websockets' "opening handshake failed" traceback when the peer was
-    only checking the port: the macOS app connects and closes to see whether a
+    only checking the port: the client connects and closes to see whether a
     brain is listening, and plain HTTP clients send `Connection: close`. Any
     other handshake failure keeps its traceback."""
 

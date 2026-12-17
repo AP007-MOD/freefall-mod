@@ -5,11 +5,10 @@
     scroll down a [full] page | page down | scroll up 2 pages | half a page
                                -> scroll X Y 0 DY   (a page is 85% of the frame height)
     next tab | previous tab    -> press control+tab | press control+shift+tab
-    zoom in | zoom out         -> press cmd+= | press cmd+-   (ctrl on Windows and Linux)
+    zoom in | zoom out         -> press ctrl+= | press ctrl+-
     find | open the find bar | go back | go forward | reload | new tab | undo
     (and Spanish: buscar en esta página, atrás, adelante, recargar, nueva pestaña, deshacer)
-                               -> press cmd+f | cmd+[ | cmd+] | cmd+r | cmd+t | cmd+z
-                                  (ctrl+f, alt+left, alt+right, ctrl+r, ctrl+t, ctrl+z off macOS)
+                               -> press ctrl+f | alt+left | alt+right | ctrl+r | ctrl+t | ctrl+z
                                   all but undo only in a known browser (is_browser)
     press <key chord>          -> press <chord>
     click | double click | right click   -> at the pointer
@@ -34,7 +33,6 @@ import unicodedata
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
-from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
 from .open_links import instant_link, link_error
@@ -98,8 +96,8 @@ _SHORTCUT = re.compile("^(?:" + "|".join(f"(?P<{name}>{rx})" for name, rx in _SH
 # when the app input goes to is a known browser; anywhere else (or when the
 # brain does not know the app) the phrase goes to the model. Undo is global.
 BROWSER_ONLY = frozenset({"find", "back", "forward", "reload", "new_tab"})
-# Browser app names as the clients report them (macOS localizedName, the
-# Windows and Linux target's name), lowercased, without ".exe".
+# Browser app names as the clients report them (the target's
+# name), lowercased, without ".exe".
 _BROWSER_NAMES = frozenset(
     {
         "chrome",
@@ -143,13 +141,12 @@ def is_browser(app: str | None) -> bool:
 
 
 def _shortcut_keys(name: str, platform: str | None) -> tuple[str, ...]:
-    mac = resolve_platform(platform) == "macos"
     if name == "back":
-        return ("cmd", "[") if mac else ("alt", "left")
+        return ("alt", "left")
     if name == "forward":
-        return ("cmd", "]") if mac else ("alt", "right")
+        return ("alt", "right")
     key = {"find": "f", "reload": "r", "new_tab": "t", "undo": "z"}[name]
-    return ("cmd" if mac else "control", key)
+    return ("control", key)
 
 
 _REPEAT = re.compile(
@@ -197,7 +194,7 @@ def match(
 
     `last_scroll` is (time, dx, dy) of the last scroll that ran in this
     session; "again" and "a little more" match only within 15 s of it.
-    `platform` (session.create; None: the brain's own OS): zoom uses ctrl off macOS.
+    `platform` (session.create; None: the brain's own OS).
     `app` is the app input goes to (the target app, else the frontmost app
     the client reports; None: unknown). Find, back, forward, reload and new
     tab match only when it is a known browser (BROWSER_ONLY).
@@ -332,7 +329,7 @@ def match(
 
     m = _ZOOM.match(low)
     if m:
-        shortcut = "cmd" if resolve_platform(platform) == "macos" else "control"  # ctrl on Windows and Linux
+        shortcut = "control"
         return Intent("press", keys=(shortcut, "=") if m.group(1) == "in" else (shortcut, "-"))
 
     if verb == "press" and rest:
@@ -414,7 +411,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
 
 
 def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, int] | None:
-    """Global Quartz point -> pixels of `frame`, or None when outside it.
+    """Global point -> pixels of `frame`, or None when outside it.
 
     A cropped frame (target-app capture) carries `region` [x, y, w, h] in
     global points; a whole-display frame maps through its display's origin

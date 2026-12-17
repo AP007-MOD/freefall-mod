@@ -1,4 +1,4 @@
-"""Agent CLIs signed in on this computer ("Signed in on this Mac").
+"""Agent CLIs signed in on this computer ("Signed in on this PC").
 
 Runs each CLI's own status command, all at once, each with its own
 deadline: `codex login status`, `claude auth status`, `agy login --status`.
@@ -15,8 +15,7 @@ Same boundary as the ChatGPT plan provider (providers/chatgpt.py):
 Only a ChatGPT sign-in can be used as a model today (`chatgpt:`). Anthropic's
 terms do not let other apps route requests through a Claude Free, Pro, Max or
 Ultra plan, so a signed-in Claude Code leads to an Anthropic API key instead.
-There is no Antigravity route yet. Kept in step with
-app/Sources/FreefallCore/AgentAccounts.swift.
+There is no Antigravity route yet.
 """
 
 from __future__ import annotations

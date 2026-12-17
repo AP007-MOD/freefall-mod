@@ -1,7 +1,7 @@
 """Browser shortcuts (find bar, back, forward, reload, new tab) run locally
 only when a known browser is the app input goes to: the target app, else the
 app the client reports in front. Elsewhere the same keys do something else
-(cmd+r is Run in Xcode and Reply in Mail, cmd+[ outdents in code editors), so
+(ctrl+r is Reply in mail apps and redo in some editors), so
 the phrase goes to the model as before. Undo stays global. No TCP, model or
 real input."""
 
@@ -51,7 +51,7 @@ BROWSERS = [
 
 
 @pytest.mark.parametrize("app", NOT_BROWSERS)
-@pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
+@pytest.mark.parametrize("platform", ["windows"])
 def test_browser_shortcuts_go_to_the_model_outside_a_browser(app, platform):
     for text in BROWSER_PHRASES:
         assert instant.match(text, platform=platform, app=app) is None, (app, text)
@@ -60,13 +60,13 @@ def test_browser_shortcuts_go_to_the_model_outside_a_browser(app, platform):
 @pytest.mark.parametrize("app", BROWSERS)
 def test_browser_shortcuts_run_locally_in_a_browser(app):
     assert instant.is_browser(app)
-    assert instant.match("reload", platform="macos", app=app).keys == ("cmd", "r")
+    assert instant.match("reload", platform="windows", app=app).keys == ("control", "r")
     assert instant.match("go back", platform="windows", app=app).keys == ("alt", "left")
 
 
 @pytest.mark.parametrize("app", ["Xcode", "Mail", "Visual Studio Code", None])
 def test_undo_stays_global(app):
-    assert instant.match("undo", platform="macos", app=app).keys == ("cmd", "z")
+    assert instant.match("undo", platform="windows", app=app).keys == ("control", "z")
     assert instant.match("deshacer", platform="windows", app=app).keys == ("control", "z")
 
 
@@ -74,15 +74,15 @@ def test_undo_stays_global(app):
 def test_open_the_find_bar_is_not_opened_as_an_app(app):
     # Without the shortcut, "open the find bar" must not fall through to
     # `open "find bar"`.
-    assert instant.match("open the find bar", platform="macos", app=app) is None
+    assert instant.match("open the find bar", platform="windows", app=app) is None
 
 
 @pytest.mark.parametrize("front", ["Xcode", "Mail", "Visual Studio Code"])
 def test_reload_with_xcode_mail_or_an_editor_in_front_presses_nothing(monkeypatch, front):
     """Over the wire: with the app the client reports in front not a browser,
-    "reload" is not an instant cmd+r; it goes to the model (stopped here
+    "reload" is not an instant ctrl+r; it goes to the model (stopped here
     before it is built, so no command is ever sent)."""
-    as_brain_host(monkeypatch, "macos")
+    as_brain_host(monkeypatch, "windows")
     NoNetwork(monkeypatch)
     models, planned = [], []
     monkeypatch.setattr(instant, "plan", lambda *a, **k: planned.append(a) or [])
@@ -108,7 +108,7 @@ def test_reload_with_xcode_mail_or_an_editor_in_front_presses_nothing(monkeypatc
 
 
 def test_reload_with_a_browser_in_front_runs_locally(monkeypatch):
-    as_brain_host(monkeypatch, "macos")
+    as_brain_host(monkeypatch, "windows")
     net = NoNetwork(monkeypatch)
 
     async def run():
@@ -116,7 +116,7 @@ def test_reload_with_a_browser_in_front_runs_locally(monkeypatch):
             await send(ws, "client.state", held=[], frontmost_app="Safari")
             await send(ws, "input.text.append", text="reload")
             c = (await until(ws, "computer.commands"))["cmds"][0]
-            assert c["line"] == "press cmd+r"
+            assert c["line"] == "press control+r"
             await ack(ws, c)
             await until(ws, "task.updated", state="done")
             await asyncio.wait_for(s.job, 1)
@@ -130,7 +130,7 @@ def test_the_target_app_decides_over_the_frontmost_report(monkeypatch, target, f
     """With a target app, input goes there: a Safari report in front does
     not make reload instant when the target is Xcode, and a browser target
     needs no report."""
-    as_brain_host(monkeypatch, "macos")
+    as_brain_host(monkeypatch, "windows")
     seen, models = [], []
     real = instant.match
 

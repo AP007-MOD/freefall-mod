@@ -5,7 +5,7 @@ code runs), the unsigned _asyncio.pyd and _overlapped.pyd of the
 python-build-standalone CPython were blocked, so the brain could not start.
 The build script now pins the python.org embed-amd64 zip by version and
 SHA-256, checks every python.org binary's Authenticode signature, and the CI
-and release jobs provide a host Python of the same minor version for pip.
+job provides a host Python of the same minor version for pip.
 These checks read the files only; the MSI itself is built on Windows in CI.
 """
 
@@ -18,9 +18,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = (ROOT / "clients/windows/packaging/build-msi.ps1").read_text(encoding="utf-8")
 LAUNCHER = (ROOT / "clients/windows/packaging/freefall-brain.cmd").read_text(encoding="utf-8")
-WORKFLOWS = {
-    name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml")
-}
+WORKFLOWS = {name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml",)}
 
 
 def default(param: str) -> str:
@@ -83,7 +81,7 @@ def test_every_signature_mismatch_is_listed_before_failing():
 
 
 def test_dependencies_install_from_the_windows_hash_lock():
-    assert "& $HostPython -I $LockTool check-lock --target windows" in SCRIPT
+    assert "& $HostPython -I $LockTool check-lock" in SCRIPT
     assert '$env:PIP_CONFIG_FILE = "nul"' in SCRIPT and 'Name -like "PIP_*"' in SCRIPT
     assert '"--no-deps"' in SCRIPT
     assert (
@@ -91,7 +89,7 @@ def test_dependencies_install_from_the_windows_hash_lock():
         in SCRIPT
     )
     assert "& $Pip @Common @Locked --target $SitePackages --report $Report" in SCRIPT
-    assert "check-report --target windows --report $Report" in SCRIPT
+    assert "check-report --report $Report" in SCRIPT
     assert "--no-build-isolation --no-index $Root" in SCRIPT
     # Nothing installs from an unhashed resolution any more.
     assert "--only-binary=:all: $Root" not in SCRIPT
@@ -107,7 +105,7 @@ def test_the_brain_starts_isolated():
     assert '"%~dp0brain\\python\\python.exe" -I -B -m freefall.cli serve %*' in LAUNCHER
 
 
-def test_ci_and_release_build_the_msi_with_a_host_python_of_the_same_minor():
+def test_ci_builds_the_msi_with_a_host_python_of_the_same_minor():
     minor = ".".join(default("PythonVersion").split(".")[:2])
     for name, text in WORKFLOWS.items():
         assert "FREEFALL_PY_URL" not in text and "FREEFALL_PY_SHA256" not in text, name
@@ -118,32 +116,28 @@ def test_ci_and_release_build_the_msi_with_a_host_python_of_the_same_minor():
 
 
 @pytest.fixture
-def dmg():
+def lock_tool():
     sys.path.insert(0, str(ROOT / "scripts"))
     try:
-        import dmg_brain
+        import brain_lock
 
-        yield dmg_brain
+        yield brain_lock
     finally:
         sys.path.remove(str(ROOT / "scripts"))
 
 
-def test_the_windows_lock_matches_the_pins_with_pywin32_and_without_mac_packages(dmg):
-    minor = ".".join(default("PythonVersion").split(".")[:2])
-    assert dmg.WINDOWS_PY_MINOR == minor
-    pins = dmg.check_target_lock("windows")  # raises on any difference
-    lock = dmg.parse_lock(dmg.WINDOWS_LOCK.read_text())
+def test_the_lock_matches_the_pins(lock_tool):
+    assert lock_tool.PY_MINOR == ".".join(default("PythonVersion").split(".")[:2])
+    pins = lock_tool.check_lock_file()  # raises on any difference
+    lock = lock_tool.parse_lock(lock_tool.LOCK.read_text(encoding="utf-8"))
     assert set(lock) == set(pins) and lock["pywin32"][0] == "312" and "setuptools" in lock
-    assert not any(n.startswith("pyobjc") for n in lock) and "onnxruntime" not in lock
-    # The macOS lock is unchanged: pywin32 only applies on win32.
-    assert "pywin32" not in dmg.parse_lock(dmg.LOCK.read_text())
-    dmg.check_target_lock("macos")
+    assert "onnxruntime" not in lock
 
 
-def test_markers_are_evaluated_strictly(dmg):
-    assert dmg._for_platform("pywin32==312; sys_platform == 'win32'", "win32", "3.13")
-    assert not dmg._for_platform("pywin32==312; sys_platform == 'win32'", "darwin", "3.13")
+def test_markers_are_evaluated_strictly(lock_tool):
+    applies = lock_tool._for_platform
+    assert applies("pywin32==312; sys_platform == 'win32'", "win32", "3.13")
     both = "onnx-asr==0.10.0; python_version >= '3.12' and python_version < '3.14'"
-    assert dmg._for_platform(both, "win32", "3.13") and not dmg._for_platform(both, "win32", "3.14")
+    assert applies(both, "win32", "3.13") and not applies(both, "win32", "3.14")
     with pytest.raises(SystemExit, match="unsupported marker"):
-        dmg._for_platform("x==1; platform_machine == 'arm64'", "darwin", "3.13")
+        applies("x==1; platform_machine == 'arm64'", "win32", "3.13")

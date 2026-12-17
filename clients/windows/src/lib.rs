@@ -19,7 +19,7 @@
 //!
 //! Everything that decides something is OS-neutral and tested on any OS.
 //! The `win` module only calls the Windows APIs and is compiled on Windows
-//! (checked from a Mac with `make check-windows`).
+//! (see the README to type-check it from another OS).
 
 pub mod background;
 pub mod brain;

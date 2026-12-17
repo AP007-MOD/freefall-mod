@@ -2,7 +2,7 @@
 
 The planner hands over one short instruction (`Click the "Apply" button`).
 This client streams the target app's frames and a virtual cursor to a
-dexter-server (local MLX on a Mac, or a GPU box) at the server's control rate,
+dexter-server (on this PC or a GPU box) at the server's control rate,
 asks for a step every few frames, and turns each step into Freefall command
 lines that the caller dispatches through the safety gate and the client.
 
@@ -100,7 +100,7 @@ def is_loopback(host: str | None) -> bool:
     try:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
-        return False  # any other name may resolve off this Mac
+        return False  # any other name may resolve off this PC
 
 
 async def probe(url: str, key: str | None = None, timeout: float = 3.0, connect: Callable | None = None) -> str:
@@ -131,7 +131,7 @@ async def probe(url: str, key: str | None = None, timeout: float = 3.0, connect:
 
 
 def cleartext_remote(url: str) -> bool:
-    """ws:// to a host other than this Mac: frames would cross the network unencrypted."""
+    """ws:// to a host other than this PC: frames would cross the network unencrypted."""
     parts = urlsplit(url)
     return parts.scheme == "ws" and not is_loopback(parts.hostname)
 

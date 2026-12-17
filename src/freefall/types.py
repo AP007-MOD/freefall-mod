@@ -23,7 +23,7 @@ class DisplayGeometry:
     """Where a captured display sits in global screen space.
 
     The main display starts at (0, 0) and Y grows downward. Geometry is in
-    Quartz points on macOS and physical pixels on Windows (scale 1).
+    Physical pixels (scale 1).
     """
 
     display_id: int
@@ -31,7 +31,7 @@ class DisplayGeometry:
     y: float
     width_pt: float
     height_pt: float
-    scale: float = 2.0  # backing pixels per point (Retina = 2)
+    scale: float = 2.0  # backing pixels per point
     is_main: bool = True
 
 

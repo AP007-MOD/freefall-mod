@@ -6,9 +6,8 @@ A model is fetched once with `freefall speech-model install <spec>`, pinned to
 one revision and checked against the hashes below. After that nothing leaves
 the machine to transcribe.
 
-Needs the `local-stt` extra (onnx-asr, onnxruntime, numpy). Freefall.dmg's
-brain ships with it (hashed in scripts/brain-lock.txt) and install.sh adds it
-on Python 3.12 or 3.13. Nothing installs Python packages at runtime: only
+Needs the `local-stt` extra (onnx-asr, onnxruntime, numpy), on Python 3.12 or 3.13.
+The MSI does not include it. Nothing installs Python packages at runtime: only
 the model files are downloaded, each checked against its SHA-256.
 """
 
@@ -36,13 +35,13 @@ CHUNK = 1 << 20
 
 UNSUPPORTED = (
     "On-device speech needs Python 3.12 or 3.13; Freefall runs on "
-    f"{sys.version_info[0]}.{sys.version_info[1]} here. Install Python 3.13, delete the .venv folder in the Freefall folder, then run: make app"
+    f"{sys.version_info[0]}.{sys.version_info[1]} here. Install Python 3.13 and Freefall with its local-stt extra."
 )
 
 
 NO_RUNTIME = (
-    "On-device speech is not part of this brain (the local-stt extra). Freefall.dmg includes it; "
-    "for a source install with Python 3.12 or 3.13, run in the Freefall folder: make app"
+    "On-device speech is not part of this brain (the local-stt extra). With Python 3.12 or 3.13, run in "
+    "the Freefall folder: pip install -e .[local-stt]"
 )
 
 
@@ -90,7 +89,7 @@ MODELS = {
         "nemo-conformer-tdt",
         "int8",
     ),
-    # The int8 encoder invents text on CPUs without VNNI (Intel Macs), so this
+    # The int8 encoder invents text on CPUs without VNNI, so this
     # pairs the full-precision encoder with the int8 decoder.
     "canary:180m-flash": LocalModel(
         "canary-180m-flash-mix",
@@ -178,18 +177,11 @@ def models_root() -> Path:
     root = os.environ.get("FREEFALL_MODELS_DIR")
     if root:
         return Path(root).expanduser()
-    if sys.platform == "darwin":
-        return Path.home() / "Library/Application Support/Freefall/models"
     return Path.home() / ".freefall/models"
 
 
 def model_dir(spec: str) -> Path:
     return models_root() / MODELS[spec].folder
-
-
-def other_copies() -> list[Path]:
-    """Model folders of another app that may hold the same files (Handy)."""
-    return [Path.home() / "Library/Application Support/com.pais.handy/models"] if sys.platform == "darwin" else []
 
 
 def python_supported() -> bool:
@@ -276,7 +268,7 @@ def install(
                     while chunk := f.read(CHUNK):
                         yield chunk
 
-            sources = [target, *(d / model.folder / remote for d in (other_copies() if copies is None else copies))]
+            sources = [target, *(d / model.folder / remote for d in (copies or ()))]
             try:
                 ok = any(p.is_file() and p.stat().st_size == size and save(read(p)) for p in sources)
                 if not ok:
@@ -313,13 +305,6 @@ def remove(spec: str) -> None:
 def language(supported: tuple[str, ...]) -> str:
     """The user's first preferred language the model knows, else its first."""
     wanted = [os.environ.get("FREEFALL_SPEECH_LANGUAGE", "")]
-    if sys.platform == "darwin":
-        try:
-            from Foundation import NSLocale
-
-            wanted += list(NSLocale.preferredLanguages())
-        except ImportError:
-            pass
     wanted.append(os.environ.get("LANG", ""))
     for tag in wanted:
         code = tag.replace("_", "-").split("-")[0].lower()

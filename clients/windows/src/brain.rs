@@ -4,8 +4,7 @@
 //! folder up, in `brain\python\`. A client started by hand connected to a
 //! brain nobody had started and stopped at "connection refused". Now, when
 //! nothing listens at `--brain` and the bundled brain is there, the client
-//! starts it, waits until it listens, and stops it when the run ends, as the
-//! Linux AppImage's AppRun does. If the brain exits first, or never listens,
+//! starts it, waits until it listens, and stops it when the run ends. If the brain exits first, or never listens,
 //! the error carries the brain's own output.
 //!
 //! OS-neutral: the tests stand a shell script in for the brain's Python.

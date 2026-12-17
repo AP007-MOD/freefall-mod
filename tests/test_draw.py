@@ -3,7 +3,7 @@ failures, draw.event feedback and the answer card (docs/draw.md).
 
 No model calls, no OS input: the server runs on a unix socket (loopback TCP on
 Windows, ws_test_server.py), the planner is the scripted fake provider and the
-test plays a Mac client: only the Mac client draws so far.
+test plays a Mac client: only the client draws so far.
 """
 
 import asyncio

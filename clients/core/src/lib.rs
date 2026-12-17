@@ -1,10 +1,10 @@
-//! Shared core of the Freefall Windows and Linux clients.
+//! OS-neutral core of the Freefall Windows client.
 //!
 //! Everything here is OS-neutral and runs on any machine: the wire protocol,
 //! the session, the command grammar and event planning, the safety and
-//! privacy rules, and fake OS backends. The `freefall-windows` and
-//! `freefall-linux` crates add the real capture, accessibility and input
-//! backends behind the traits in [`backend`].
+//! privacy rules, and fake OS backends. The `freefall-windows`
+//! crate adds the real capture, accessibility and input backends behind the
+//! traits in [`backend`].
 
 pub mod backend;
 pub mod confirm;

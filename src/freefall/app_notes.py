@@ -23,7 +23,7 @@ except ImportError:  # Windows: msvcrt.locking below instead
     fcntl = None
 try:
     import msvcrt
-except ImportError:  # macOS and Linux: fcntl.flock above
+except ImportError:  # POSIX: fcntl.flock above
     msvcrt = None
 
 LOCK_WAIT_S = 10.0  # how long a writer waits for another one on Windows
@@ -80,19 +80,6 @@ def app_key(name: str) -> str:
     for suffix in (".app", ".exe"):
         key = key.removesuffix(suffix)
     return key.strip()
-
-
-def shown_name_hint(app: str, running) -> str | None:
-    """The name macOS shows for a running app that `app` names only by its
-    bundle ("Mail" typed, "Mail.app" running, shown as "Courrier" on a
-    French Mac), or None. Notes match the name the client reports, which is
-    the shown one, so notes under the bundle name would never be used.
-    `running`: (bundle file name, shown name) pairs."""
-    key = app_key(app)
-    for bundle, shown in running:
-        if key and app_key(bundle) == key and app_key(shown) != key:
-            return shown
-    return None
 
 
 def _check_app(name: str) -> str:
@@ -180,7 +167,7 @@ class AppNotes:
     def _locked(self):
         """One writer at a time (the app and a terminal can both change notes):
         an exclusive lock on a lock file next to the notes for the whole
-        read-modify-write, flock on macOS and Linux and msvcrt.locking on
+        read-modify-write, flock on POSIX and msvcrt.locking on
         Windows. Writes go through a unique temp file and an atomic replace,
         so a reader never sees half a file."""
         # Private like the rest of the data folder (tasks, control endpoint).

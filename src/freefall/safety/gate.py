@@ -885,7 +885,7 @@ def presses_return(cmd: Command) -> bool:
 
 
 def search_or_address_field(el: dict) -> bool:
-    """A real search field (AXSearchField: the Mac client reports a text
+    """A real search field (AXSearchField: the client reports a text
     field with that subrole under this role) or a browser's address bar
     (ADDRESS_BAR_IDS, ADDRESS_BAR_NAMES): its Return searches or loads, it
     does not send. A field merely named like one ("Email address", "Search

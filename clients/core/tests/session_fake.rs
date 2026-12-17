@@ -574,7 +574,7 @@ fn session_create_carries_the_platform() {
     assert_eq!(
         brain2.expect("session.create").get("platform"),
         None,
-        "absent means macos"
+        "absent: the brain assumes its own OS"
     );
 }
 
@@ -1001,7 +1001,7 @@ fn background_off_target_window_refusals_get_distinct_local_hints() {
 fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures() {
     let windows = "freefall-windows/0.1";
     for (client, mode, error) in [
-        ("freefall-linux/0.1", Mode::Background, "off_target_window"),
+        ("freefall-test/0.1", Mode::Background, "off_target_window"),
         (windows, Mode::Drive, "off_target_window"),
         (
             windows,

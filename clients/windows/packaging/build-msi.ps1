@@ -142,19 +142,18 @@ $Want = ($PythonVersion -split '\.')[0..1] -join '.'
 $HostMinor = (& $HostPython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($LASTEXITCODE -ne 0) { throw "cannot run the host Python '$HostPython'" }
 if ($HostMinor -ne $Want) { throw "the host Python is $HostMinor; it must be $Want, like the embeddable Python" }
-# As the macOS DMG build does (scripts/dmg_brain.py): every dependency is an
-# exact pin in pyproject.toml, installed from scripts/brain-lock-windows.txt
+# Every dependency is checked by scripts/brain_lock.py: each one is an exact pin in pyproject.toml, installed from scripts/brain-lock-windows.txt
 # with --require-hashes --no-deps from PyPI only, with no pip config file and
 # no PIP_* variable from this machine. The lock must match the pins, and pip's
 # report must hold exact pins only. The brain itself is then built offline
 # with the setuptools the lock installed into a throwaway build venv
 # (--no-build-isolation --no-index), so nothing unhashed is downloaded.
 $Lock = Join-Path $Root "scripts\brain-lock-windows.txt"
-$LockTool = Join-Path $Root "scripts\dmg_brain.py"
+$LockTool = Join-Path $Root "scripts\brain_lock.py"
 Get-ChildItem env: | Where-Object { $_.Name -like "PIP_*" } | ForEach-Object { Remove-Item -LiteralPath "env:$($_.Name)" }
 $env:PIP_CONFIG_FILE = "nul"  # os.devnull on Windows: pip reads no config file
 $env:PIP_NO_INPUT = "1"
-& $HostPython -I $LockTool check-lock --target windows
+& $HostPython -I $LockTool check-lock
 if ($LASTEXITCODE -ne 0) { throw "scripts\brain-lock-windows.txt does not match pyproject.toml" }
 $BuildVenv = Join-Path $Out "build-venv"
 if (Test-Path -LiteralPath $BuildVenv) { Remove-Item -LiteralPath $BuildVenv -Recurse -Force }
@@ -172,23 +171,22 @@ if ($LASTEXITCODE -ne 0) { throw "the locked wheels do not satisfy each other's 
 $Report = Join-Path $Out "pip-report.json"
 & $Pip @Common @Locked --target $SitePackages --report $Report
 if ($LASTEXITCODE -ne 0) { throw "pip could not install the locked wheels" }
-& $HostPython -I $LockTool check-report --target windows --report $Report
+& $HostPython -I $LockTool check-report --report $Report
 if ($LASTEXITCODE -ne 0) { throw "pip installed something that is not an exact pin" }
 & $Pip @Common --target $SitePackages --no-build-isolation --no-index $Root
 if ($LASTEXITCODE -ne 0) { throw "pip install of the brain failed" }
 Remove-Item -LiteralPath $BuildVenv -Recurse -Force
-# Strip this machine's paths, as the macOS DMG build does:
+# Strip this machine's paths:
 # - direct_url.json records the checkout this was installed from (file:///...);
 # - console-script launchers (site-packages\bin) embed the build-time python.exe path
 #   (the brain runs as `python.exe -m freefall.cli`, pip as `python -m pip`);
 # - byte-code is compiled once here with the stage folder stripped (-s) and a
 #   neutral prefix (-p), and unchecked-hash so it stays valid wherever it lands.
-#   -B and -f, as the macOS DMG build does: -I ignores PYTHONDONTWRITEBYTECODE,
+#   -B and -f: -I ignores PYTHONDONTWRITEBYTECODE,
 #   so the modules compileall and its workers import would be cached with full
 #   paths first and then skipped as up to date.
 Get-ChildItem -LiteralPath $SitePackages -Recurse -Filter "direct_url.json" | Remove-Item -Force
-# Leave out what the brain never runs, as PRUNE_SITE in scripts\dmg_brain.py
-# does for the DMG. setuptools only builds the brain above: its unsigned cli
+# Leave out what the brain never runs. setuptools only builds the brain above: its unsigned cli
 # and gui launchers would ship, and distutils-precedence.pth would run at every
 # brain start, even under -I. Of pywin32 the brain uses only what mcp imports
 # (mcp\os\win32\utilities.py: pywintypes, win32api, win32con, win32job), so

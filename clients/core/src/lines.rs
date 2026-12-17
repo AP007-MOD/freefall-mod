@@ -1,5 +1,5 @@
 //! The command lines the brain sends in `computer.commands`, the same grammar
-//! as the Python and Swift parsers:
+//! as the Python parser:
 //!
 //! ```text
 //! move X Y            click X Y [left|right|middle] [xN]    double X Y
@@ -16,9 +16,9 @@
 //! Element lines always arrive in the form above.
 //!
 //! TODO(draw): drawing on screen (box, circle, arrow, step, label, card, pen,
-//! marker, erase, clear, answer; `x-draw` in protocol/freefall-protocol.v1.json
-//! and docs/draw.md) is not implemented on Windows and Linux yet. These clients
-//! do not send the `draw` capability, so the brain sends them only `point` and
+//! marker, erase, clear, answer; `x-draw` in protocol/freefall-protocol.v1.json)
+//! is not implemented on Windows yet. This client does not send the `draw`
+//! capability, so the brain sends it only `point` and
 //! the v1 ink lines; an overlay per display, the checks and `draw.event` come later.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +125,7 @@ fn tokens(rest: &str) -> impl Iterator<Item = &str> {
 }
 
 /// A whole or decimal number in the i32 range, rounded half to even like the
-/// Python and Swift parsers. No exponents.
+/// Python parser. No exponents.
 fn int(tok: Option<&str>) -> Result<i64, String> {
     let t = tok.ok_or("missing number")?;
     let unsigned = t.strip_prefix('-').unwrap_or(t);
