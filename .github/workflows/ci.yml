@@ -1,4 +1,4 @@
-# Every push to main or a work branch and every pull request: lint, the brain's
+# Every push to main and every pull request: lint, the brain's
 # tests, the client's tests with the real backends on the runner's desktop, and
 # the installer, kept for 14 days to download. Read-only token, no secrets,
 # actions pinned by commit.
@@ -6,7 +6,7 @@ name: CI
 
 on:
   push:
-    branches: [main, windows-serve, windows-only]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
