@@ -44,7 +44,6 @@ WINDOWS_KNOWN_FAILURES: dict[str, str] = {
     # tests/test_data_dir.py
     "tests/test_data_dir.py::test_brain_still_refuses_a_dir_others_could_write": POSIX_MODES,
     "tests/test_data_dir.py::test_brain_tightens_a_dir_others_could_only_read": POSIX_MODES,
-    "tests/test_data_dir.py::test_cli_then_brain_works_on_a_fresh_home": "Path.home() on Windows ignores the HOME the test sets",
     "tests/test_data_dir.py::test_task_store_creates_a_private_data_dir": POSIX_MODES,
     # tests/test_elements.py
     "tests/test_elements.py::test_denied_element_text_never_reaches_the_client": TMP_PATH,
@@ -78,6 +77,15 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 # which always matches. Gate and hold tests also run as a Mac brain on every
 # runner unless they name another host, and must name the gate's platform.
 GATE_TESTS = ("tests/test_gate_", "tests/test_hold_", "tests/test_safety_tasks_capture.py")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_speech_models(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch):
+    """Push to talk falls back to a speech model downloaded on this computer:
+    tests never see the real models folder, or a developer's downloaded model
+    would answer where the test expects an error. Tests that need one set
+    FREEFALL_MODELS_DIR themselves."""
+    monkeypatch.setenv("FREEFALL_MODELS_DIR", str(tmp_path_factory.mktemp("speech-models")))
 
 
 @pytest.fixture(autouse=True)

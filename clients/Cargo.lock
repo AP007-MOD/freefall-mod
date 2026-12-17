@@ -77,9 +77,10 @@ dependencies = [
 
 [[package]]
 name = "freefall-client-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "freefall-protocol",
+ "getrandom",
  "serde",
  "serde_json",
  "tungstenite",
@@ -87,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -95,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "freefall-windows"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "freefall-client-core",
  "windows",

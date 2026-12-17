@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freefall"
-version = "0.2.0"
+version = "0.3.0"
 description = "Open-source, model-agnostic voice-and-screen computer-use agent for Windows"
 readme = "README.md"
 license = { text = "MIT" }
@@ -91,8 +91,8 @@ freefall = "freefall.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# tested_models.json: the providers catalog.
-freefall = ["tested_models.json"]
+# tested_models.json: the providers catalog. model_picks.json: the default models.
+freefall = ["tested_models.json", "model_picks.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

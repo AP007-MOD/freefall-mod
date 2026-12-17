@@ -32,6 +32,7 @@ pub mod winlist;
 #[cfg(windows)]
 pub mod win;
 
+use freefall_client_core::consent::Gate;
 use freefall_client_core::fakes;
 use freefall_client_core::runner::{self, Args, FAKE_TARGET, RunHooks};
 
@@ -89,14 +90,37 @@ pub fn main() -> i32 {
 /// (public #1213), before anything is shared.
 fn run_real(a: &Args, print: impl FnMut(String)) -> Result<(), String> {
     let exe = std::env::current_exe().unwrap_or_default();
-    let mut started = brain::ensure(&a.brain, &exe, brain::START_WAIT)?;
+    let ensured = brain::ensure(&a.brain, &exe, brain::START_WAIT)?;
+    let mut started = ensured.started;
     if let Some(b) = &started {
         for note in b.notes() {
             eprintln!("brain: {note}");
         }
     }
-    eprintln!("{}", disclosure(a));
-    let result = real(a, print);
+    // The brain may listen on the next free port (another program held the asked one).
+    let a = &Args {
+        brain: ensured.url,
+        ..a.clone()
+    };
+    let owner_token = ensured.owner_token;
+    if a.serve
+        && let Some(note) = mcp_port_note(&a.brain)
+    {
+        eprintln!("{note}");
+    }
+    // A run without --text or --serve only checks the connection: no capture backend,
+    // no input hooks; the fake ones stand in and no frame is sent. It still
+    // proves the token of the brain this run started.
+    let result = if a.is_check() {
+        let backends = fakes::backends(None).0;
+        let hooks = RunHooks {
+            owner_token,
+            ..RunHooks::fake()
+        };
+        runner::run_with_output(CLIENT_NAME, a, backends, hooks, print)
+    } else {
+        real(a, owner_token, print)
+    };
     match &mut started {
         // The brain this run started: if it died, its own output says why.
         Some(b) => result.map_err(|e| match b.exited() {
@@ -105,6 +129,18 @@ fn run_real(a: &Args, print: impl FnMut(String)) -> Result<(), String> {
         }),
         None => result.map_err(explain),
     }
+}
+
+/// `freefall mcp` looks for the brain on its default port. When this one had
+/// to take another port, say what the AI app needs to find it.
+fn mcp_port_note(brain: &str) -> Option<String> {
+    let port = freefall_client_core::transport::loopback_addr(brain).ok()?.port();
+    (port != 8765).then(|| {
+        format!(
+            "The brain is on port {port}, not 8765: give the AI app's Freefall entry the environment variable \
+             FREEFALL_PORT={port}, or it will not find this session."
+        )
+    })
 }
 
 /// "cannot reach the brain" alone does not say what to do: add how to start
@@ -118,7 +154,7 @@ pub fn explain(error: String) -> String {
 }
 
 #[cfg(windows)]
-fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
+fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Result<(), String> {
     win::init()?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
     let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
@@ -129,16 +165,21 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         // The session owns the monitor; the hooks come off when it ends.
         user_events: Box::new(move || monitor.drain()),
         confirmer: Some(Box::new(win::confirm::AskBox::default())),
+        // What is shared, printed once the user said yes.
+        consent: Some(Gate::terminal(a.yes).sharing(disclosure(a))),
+        owner_token,
     };
     runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }
 
 #[cfg(not(windows))]
-fn real(_: &Args, _: impl FnMut(String)) -> Result<(), String> {
+fn real(a: &Args, owner_token: Option<String>, _: impl FnMut(String)) -> Result<(), String> {
     let _ = RunHooks {
         target: FAKE_TARGET,
         user_events: Box::new(Vec::new),
         confirmer: None,
+        consent: Some(Gate::terminal(a.yes)),
+        owner_token,
     };
     Err("the real Windows backends run on Windows only; use --fake here".into())
 }
@@ -167,6 +208,20 @@ mod tests {
     }
 
     #[test]
+    fn another_port_is_named_for_the_ai_app() {
+        assert_eq!(mcp_port_note("ws://127.0.0.1:8765/v1/session"), None);
+        let note = mcp_port_note("ws://127.0.0.1:8766/v1/session").unwrap();
+        assert!(note.contains("FREEFALL_PORT=8766"), "{note}");
+    }
+
+    #[test]
+    fn serving_says_that_a_connected_ai_app_sees_it_too() {
+        let args = ["--serve".to_string(), "--private".to_string(), "notepad".to_string()];
+        let a = runner::parse_args(&args).unwrap();
+        assert!(disclosure(&a).contains("any AI app you connected to that brain over MCP"));
+    }
+
+    #[test]
     fn a_refused_brain_says_how_to_start_one() {
         let refused = "cannot reach the brain: connection refused (os error 10061)".to_string();
         let explained = explain(refused.clone());
@@ -181,7 +236,7 @@ mod tests {
     fn real_backends_say_where_they_run() {
         #[cfg(not(windows))]
         assert!(
-            real(&runner::parse_args(&[]).unwrap(), |_| {})
+            real(&runner::parse_args(&[]).unwrap(), None, |_| {})
                 .unwrap_err()
                 .contains("Windows only")
         );

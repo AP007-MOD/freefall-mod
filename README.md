@@ -29,6 +29,8 @@ The installer is not signed, so Windows SmartScreen may warn you. It needs admin
    freefall-windows --serve --mode background --private notepad
    ```
 
+   Freefall lists who can receive pictures of the app and waits. Press **Enter** to accept. It asks again only when that list changes.
+
 2. In Claude Desktop, go to **Settings > Developer > Edit Config** and add this inside `mcpServers`:
 
    ```json
@@ -49,6 +51,8 @@ The installer is not signed, so Windows SmartScreen may warn you. It needs admin
 | `freefall_run_task`, `freefall_task_status`, `freefall_tasks` | Give Freefall's own model a whole task and follow it. Needs that model's key |
 | `freefall_decide` | Asks yes/no, choice or score questions about the picture |
 | `freefall_stop`, `freefall_set_mode` | Stops everything, or changes mode while idle |
+
+If another program already uses port 8765, Freefall takes the next one and tells you the `FREEFALL_PORT` value to add under `"env"` in that entry.
 
 With no client connected, the MCP server can look at the screen and plan, but never clicks.
 
