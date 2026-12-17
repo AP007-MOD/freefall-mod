@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends};
+use crate::confirm::{self, Confirmer};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
@@ -51,6 +52,7 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 
 const KEEP_FRAMES: usize = 16;
 const KEEP_TABLES: usize = 8;
+const CONFIRM_POLL: Duration = Duration::from_millis(100);
 
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
@@ -59,6 +61,12 @@ const KEYBOARD_REFUSAL_HINT: &str = "Background keyboard/text input refused. Che
 struct InputRefusal {
     cmd_id: String,
     hint: &'static str,
+}
+
+/// One command's result, for the terminal.
+pub fn result_line(r: &CommandResult) -> String {
+    let error = r.error.as_deref().unwrap_or_default();
+    format!("{} ok={} {error}", r.cmd_id, r.ok)
 }
 
 /// Only attribute refusals when the plan identifies exactly one input family.
@@ -108,6 +116,10 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// Asks the user before a risky step. None: `cfg.confirm` answers.
+    confirmer: Option<Box<dyn Confirmer>>,
+    /// The question on screen: its id, and when no answer becomes a no.
+    confirming: Option<(String, Instant)>,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -139,6 +151,8 @@ impl<T: Transport> Client<T> {
             finished: Vec::new(),
             stopped: false,
             monitor: None,
+            confirmer: None,
+            confirming: None,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -320,8 +334,14 @@ impl<T: Transport> Client<T> {
     /// Receive and handle at most one message, and carry on after a `wait`
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
+        self.poll_confirm()?;
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
+        // An answer comes from another thread: look for it often.
+        let timeout = match self.confirming {
+            Some(_) => timeout.min(CONFIRM_POLL),
+            None => timeout,
+        };
         let text = match self.t.recv(timeout)? {
             // Only when nothing has arrived: a stop already sent comes first.
             None => return self.run_queue().map(|_| None),
@@ -344,6 +364,7 @@ impl<T: Transport> Client<T> {
                     self.queue.clear();
                     self.wake = None;
                     self.release_input();
+                    self.close_confirm("the task ended")?;
                 }
                 self.labels.push(l.label.clone());
             }
@@ -353,17 +374,7 @@ impl<T: Transport> Client<T> {
                 self.queue.extend(c.cmds.iter().cloned());
                 self.run_queue()?;
             }
-            BrainEvent::ConfirmRequest(r) => {
-                let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
-                self.log.push(format!("confirm {:?}: {}", approved, r.summary));
-                self.send(
-                    ev::CONFIRM_REPLY,
-                    &ConfirmReply {
-                        confirm_id: r.confirm_id.clone(),
-                        approved,
-                    },
-                )?;
-            }
+            BrainEvent::ConfirmRequest(r) => self.confirm(r)?,
             BrainEvent::AxQuery(q) => {
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
@@ -390,6 +401,61 @@ impl<T: Transport> Client<T> {
             BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
         }
         Ok(())
+    }
+
+    /// Ask the user (or let the policy answer, without a confirmer). One
+    /// question at a time: a newer one replaces, and so denies, the last.
+    fn confirm(&mut self, r: &ConfirmRequest) -> Result<(), String> {
+        self.close_confirm("replaced by a newer question")?;
+        if let Some(c) = self.confirmer.as_mut()
+            && !self.stopped
+        {
+            let wait = confirm::wait(r.countdown_s);
+            c.ask(&r.confirm_id, &r.summary, wait);
+            self.confirming = Some((r.confirm_id.clone(), Instant::now() + wait));
+            self.log.push(format!("waiting for you: {}", r.summary));
+            return Ok(());
+        }
+        let approved = self.cfg.confirm == ConfirmPolicy::Approve && !self.stopped;
+        self.log.push(format!("confirm {:?}: {}", approved, r.summary));
+        self.reply_confirm(r.confirm_id.clone(), approved)
+    }
+
+    fn reply_confirm(&mut self, confirm_id: String, approved: bool) -> Result<(), String> {
+        self.send(ev::CONFIRM_REPLY, &ConfirmReply { confirm_id, approved })
+    }
+
+    /// Send the user's answer, or a no once the time is up. An answer to an
+    /// older question is dropped: that one was already denied.
+    fn poll_confirm(&mut self) -> Result<(), String> {
+        while let Some((id, approved)) = self.confirmer.as_mut().and_then(|c| c.poll()) {
+            if self.confirming.as_ref().is_some_and(|(asked, _)| *asked == id) {
+                self.confirming = None;
+                self.log
+                    .push(if approved { "you allowed it" } else { "you denied it" }.into());
+                self.reply_confirm(id, approved)?;
+            }
+        }
+        if self
+            .confirming
+            .as_ref()
+            .is_some_and(|(_, until)| Instant::now() >= *until)
+        {
+            self.close_confirm("no answer in time")?;
+        }
+        Ok(())
+    }
+
+    /// Deny the open question, if any, and take it off the screen.
+    fn close_confirm(&mut self, why: &str) -> Result<(), String> {
+        let Some((id, _)) = self.confirming.take() else {
+            return Ok(());
+        };
+        if let Some(c) = self.confirmer.as_mut() {
+            c.cancel();
+        }
+        self.log.push(format!("denied: {why}"));
+        self.reply_confirm(id, false)
     }
 
     /// Run queued commands up to a `wait` that is not over, and send their
@@ -454,6 +520,10 @@ impl<T: Transport> Client<T> {
         let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
         if !line.posts_input() {
             return Ok(json!({ "via": "noop" }));
+        }
+        // Nothing acts behind an open question; letting go of a key may.
+        if self.confirming.is_some() && !matches!(line, Line::Release { .. }) {
+            return Err("bad_command: waiting for the user's answer".into());
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
@@ -536,6 +606,21 @@ impl<T: Transport> Client<T> {
     /// every command.
     pub fn set_user_monitor(&mut self, monitor: UserMonitor) {
         self.monitor = Some(monitor);
+    }
+
+    /// Who asks the user before a risky step.
+    pub fn set_confirmer(&mut self, confirmer: Box<dyn Confirmer>) {
+        self.confirmer = Some(confirmer);
+    }
+
+    /// Why this session can capture nothing any more (the target app closed
+    /// or its process id was reused), for a client that stays connected.
+    pub fn ended(&self) -> Option<String> {
+        if let Some(why) = self.guard.tripped() {
+            return Some(why.to_string());
+        }
+        let target = self.binding()?;
+        (self.b.probe.start_time(target.pid) != Some(target.start_time)).then(|| "the app was closed".into())
     }
 
     /// Feed everything the user did since the last poll to the session.
@@ -680,6 +765,9 @@ impl<T: Transport> Client<T> {
         };
         self.send(ev::INPUT_NACK, &nack)?;
         self.send_results()?;
+        if d == Decision::KillAll {
+            self.close_confirm("Esc pressed twice")?;
+        }
         Ok(d)
     }
 
@@ -700,6 +788,18 @@ impl<T: Transport> Client<T> {
         self.send(ev::CLIENT_STATE, &state)
     }
 
+    /// Everything to show since the last call, for a client that stays
+    /// connected: nothing is kept, however long it runs.
+    pub fn take_news(&mut self) -> Vec<String> {
+        self.labels.clear();
+        let results = self.results.drain(..);
+        let mut news: Vec<String> = results.map(|r| result_line(&r)).collect();
+        news.extend(self.refusals.drain(..).map(|r| format!("{}: {}", r.cmd_id, r.hint)));
+        news.extend(self.said.drain(..).map(|s| format!("say: {s}")));
+        news.extend(self.log.drain(..).map(|l| format!("log: {l}")));
+        news
+    }
+
     /// The CLI prints these once at exit, after releasing input.
     pub fn refusal_hints(&self) -> impl Iterator<Item = String> + '_ {
         self.refusals.iter().map(|r| format!("{}: {}", r.cmd_id, r.hint))
@@ -710,6 +810,9 @@ impl<T: Transport> Client<T> {
 impl<T: Transport> Drop for Client<T> {
     fn drop(&mut self) {
         let _ = self.release_input();
+        if let Some(c) = self.confirmer.as_mut() {
+            c.cancel();
+        }
     }
 }
 

@@ -1042,3 +1042,122 @@ fn off_target_window_hints_stay_gated_to_exact_windows_background_post_failures(
     assert_eq!(r[0]["error"], "no_target_app");
     assert!(c.refusal_hints().next().is_none());
 }
+
+/// A user who answers from another thread: the test holds the answers.
+#[derive(Default, Clone)]
+struct FakeUser {
+    asked: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    answers: std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>>,
+    cancelled: std::rc::Rc<std::cell::RefCell<u32>>,
+}
+
+impl freefall_client_core::confirm::Confirmer for FakeUser {
+    fn ask(&mut self, id: &str, _summary: &str, _wait: Duration) {
+        self.asked.borrow_mut().push(id.into());
+    }
+    fn poll(&mut self) -> Option<(String, bool)> {
+        self.answers.borrow_mut().pop()
+    }
+    fn cancel(&mut self) {
+        *self.cancelled.borrow_mut() += 1;
+    }
+}
+
+fn asking(mode: Mode) -> (Client<MemTransport>, Brain, FakeHandles, FakeUser) {
+    let (mut c, brain, h) = session(mode, true);
+    let user = FakeUser::default();
+    c.set_confirmer(Box::new(user.clone()));
+    (c, brain, h, user)
+}
+
+fn ask(brain: &mut Brain, id: &str, countdown: f64) {
+    let data = json!({"confirm_id": id, "cmd_id": "c1", "summary": "press return (send)", "countdown_s": countdown});
+    brain.say("confirm.request", data);
+}
+
+#[test]
+fn the_users_answer_goes_to_the_brain_and_nothing_acts_before_it() {
+    for approved in [true, false] {
+        let (mut c, mut brain, h, user) = asking(Mode::Background);
+        c.capture_once().unwrap();
+        while !brain.idle() {}
+        ask(&mut brain, "k1", 60.0);
+        c.pump(T).unwrap();
+        assert_eq!(*user.asked.borrow(), ["k1"]);
+        assert!(brain.idle(), "no answer until the user gives one");
+        // A line sent behind the open question is refused.
+        let line = json!([{"cmd_id": "c9", "line": "click 640 360", "frame_seq": 1}]);
+        let r = command(&mut brain, &mut c, line);
+        assert_eq!(r[0]["ok"], json!(false));
+        assert!(
+            r[0]["error"].as_str().unwrap().contains("waiting for the user"),
+            "{r:?}"
+        );
+        assert!(h.posted.borrow().is_empty());
+        // An answer to another question changes nothing.
+        user.answers.borrow_mut().push(("old".into(), true));
+        c.pump(Duration::from_millis(5)).unwrap();
+        assert!(brain.idle());
+        user.answers.borrow_mut().push(("k1".into(), approved));
+        c.pump(Duration::from_millis(5)).unwrap();
+        assert_eq!(
+            brain.expect("confirm.reply"),
+            json!({"confirm_id": "k1", "approved": approved})
+        );
+        let r = command(
+            &mut brain,
+            &mut c,
+            json!([{"cmd_id": "c10", "line": "click 640 360", "frame_seq": 1}]),
+        );
+        assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+    }
+}
+
+#[test]
+fn a_question_nobody_answers_is_denied_and_a_late_yes_is_dropped() {
+    let (mut c, mut brain, _h, user) = asking(Mode::Background);
+    ask(&mut brain, "k1", 0.05);
+    c.pump(T).unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    c.pump(Duration::from_millis(5)).unwrap();
+    let denied = json!({"confirm_id": "k1", "approved": false});
+    assert_eq!(brain.expect("confirm.reply"), denied);
+    assert_eq!(*user.cancelled.borrow(), 1, "the box is taken away");
+    user.answers.borrow_mut().push(("k1".into(), true));
+    c.pump(Duration::from_millis(5)).unwrap();
+    assert!(brain.idle(), "one answer per question");
+}
+
+#[test]
+fn escape_twice_the_end_of_the_task_and_a_newer_question_all_deny() {
+    let denied = json!({"confirm_id": "k1", "approved": false});
+    let (mut c, mut brain, _h, user) = asking(Mode::Background);
+    ask(&mut brain, "k1", 60.0);
+    c.pump(T).unwrap();
+    c.on_user_event(esc(1.0)).unwrap();
+    assert_eq!(c.on_user_event(esc(1.2)).unwrap(), Decision::KillAll);
+    brain.expect("computer.input.nack");
+    assert_eq!(brain.expect("confirm.reply"), denied);
+    assert_eq!(*user.cancelled.borrow(), 1);
+    // Stopped for good: a later question is denied without asking.
+    ask(&mut brain, "k2", 60.0);
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("confirm.reply")["approved"], json!(false));
+    assert_eq!(*user.asked.borrow(), ["k1"]);
+
+    let (mut c, mut brain, _h, _user) = asking(Mode::Background);
+    ask(&mut brain, "k1", 60.0);
+    c.pump(T).unwrap();
+    brain.say("computer.label.updated", json!({"label": "Paused"}));
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("confirm.reply"), denied);
+
+    let (mut c, mut brain, _h, user) = asking(Mode::Background);
+    ask(&mut brain, "k1", 60.0);
+    c.pump(T).unwrap();
+    ask(&mut brain, "k2", 60.0);
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("confirm.reply"), denied);
+    assert_eq!(*user.asked.borrow(), ["k1", "k2"]);
+    assert!(brain.idle(), "the newer one still waits");
+}

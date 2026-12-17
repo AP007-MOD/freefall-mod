@@ -7,6 +7,7 @@ WebSocket like the macOS app does.
 ```
 freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
                  [--mode dry-run|background|guide] [--private APP] [--seconds N]
+                 [--serve]
 freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
@@ -26,6 +27,37 @@ is done, when you stopped it with Esc twice, or when there was no `--text`
 (a connection check); 1 when the brain stopped the task, `--seconds` ran out
 first or the run failed (no brain, for one), with the reason on stderr; 2 for bad arguments, including a blank
 `--text`. The Linux client (`freefall-linux`) shares this runner.
+
+Before a step you cannot undo (delete, send, pay, close), a box on top of the
+other windows asks you to Allow or Deny it. Deny is the default button, and no
+answer, Esc twice or the end of the task all mean no. Nothing else acts while
+the box is open.
+
+### Stay connected for an AI app (MCP)
+
+`--serve` keeps the client connected instead of running one task, so an AI app
+connected over MCP can see the app and act in it until you press Esc twice, the
+app closes or the brain stops:
+
+```powershell
+$env:FREEFALL_DECIDER = "local"     # rules on this computer; no model key
+freefall-windows --serve --mode background --private notepad
+```
+
+The AI app starts the MCP server itself. With the MSI installed:
+
+```json
+"freefall": {
+  "command": "C:\\Program Files\\Freefall\\brain\\python\\python.exe",
+  "args": ["-I", "-B", "-m", "freefall.cli", "mcp"]
+}
+```
+
+`freefall_observe` and `freefall_act` need no model key: the AI app does the
+planning, and its provider sees the frames it asks for. `freefall_run_task`
+uses Freefall's own model and needs that model's key. `--serve` takes no
+`--text`, and `--seconds` does not apply. Start it again after Esc twice, to
+switch to another app or to change mode.
 
 If every build script fails on Windows with `LNK1104: cannot open file
 ...build_script_build-*.exe`, the checkout path is too long: files under

@@ -2,21 +2,25 @@
 //!
 //! ```text
 //! freefall-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-//!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N]
+//!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N] [--serve]
 //! ```
 //!
 //! Dry-run is the default. `--fake` uses the fake backends (fixture frame,
 //! scripted accessibility tree, input recorder): nothing on this machine is
 //! captured or touched. Without `--fake` the OS backends are used once they
-//! exist. A headless client denies every confirmation.
+//! exist. A client that cannot ask the user denies every confirmation.
+//!
+//! `--serve` stays connected instead of running one task, so an AI app can see
+//! and act through the brain (`freefall mcp`) until Esc twice.
 
 use std::time::{Duration, Instant};
 
 use crate::backend::Backends;
+use crate::confirm::Confirmer;
 use crate::fakes;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
-use crate::session::{Client, ClientConfig, UserMonitor};
+use crate::session::{Client, ClientConfig, UserMonitor, result_line};
 use crate::transport::{Transport, WsTransport};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +31,8 @@ pub struct Args {
     pub private: Option<String>,
     pub fake: bool,
     pub seconds: u64,
+    /// Stay connected until Esc twice; tasks come from the brain (MCP).
+    pub serve: bool,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -37,6 +43,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         private: None,
         fake: false,
         seconds: 30,
+        serve: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -48,6 +55,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
+            "--serve" => a.serve = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -71,11 +79,13 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
+    if a.serve && a.text.is_some() {
+        return Err("--serve stays connected and takes tasks over MCP: use it without --text".into());
+    }
     Ok(a)
 }
 
-pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--serve]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -131,6 +141,8 @@ pub struct RunHooks {
     /// between brain messages and before every command (Esc twice stops
     /// everything, other input takes over).
     pub user_events: UserMonitor,
+    /// Asks the user before a risky step. None denies every one.
+    pub confirmer: Option<Box<dyn Confirmer>>,
 }
 
 impl RunHooks {
@@ -139,6 +151,7 @@ impl RunHooks {
         RunHooks {
             target: FAKE_TARGET,
             user_events: Box::new(Vec::new),
+            confirmer: None,
         }
     }
 }
@@ -193,6 +206,9 @@ pub fn run_with_output(
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
     c.set_user_monitor(hooks.user_events);
+    if let Some(confirmer) = hooks.confirmer {
+        c.set_confirmer(confirmer);
+    }
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
     let sent = c.capture_once()?;
@@ -205,6 +221,10 @@ pub fn run_with_output(
         output("first capture sent no frame".into());
     }
     let outcome = match &a.text {
+        None if a.serve => {
+            output("ready: connected and waiting for tasks over MCP. Esc twice stops and disconnects.".into());
+            serve(&mut c, &mut output)
+        }
         None => {
             output("no --text: connection check only".into());
             Ok(())
@@ -219,12 +239,7 @@ pub fn run_with_output(
     // for error paths; this one reports what was released).
     let released = c.release_input();
     for r in &c.results {
-        output(format!(
-            "{} ok={} {}",
-            r.cmd_id,
-            r.ok,
-            r.error.as_deref().unwrap_or_default()
-        ));
+        output(result_line(r));
     }
     for s in &c.said {
         output(format!("say: {s}"));
@@ -309,6 +324,40 @@ fn wait_for_task<T: Transport>(
     Err(TASK_TIMEOUT.into())
 }
 
+/// Stay connected: answer the brain and keep the picture fresh until the
+/// user presses Esc twice (`Ok`), the target app closes or the brain goes
+/// away. A capture that fails (a locked screen, a window being resized) is
+/// reported and tried again: the brain acts on fresh frames only.
+fn serve<T: Transport>(c: &mut Client<T>, output: &mut impl FnMut(String)) -> Result<(), String> {
+    let mut last_frame = Instant::now();
+    let mut last_line = String::new();
+    loop {
+        c.poll_user()?;
+        if !c.stopped() {
+            c.pump(Duration::from_millis(100))?;
+        }
+        if !c.stopped() && last_frame.elapsed() >= Duration::from_secs(1) {
+            if let Err(e) = c.capture_once() {
+                c.log.push(format!("capture failed: {e}"));
+            }
+            last_frame = Instant::now();
+        }
+        for line in c.take_news() {
+            // A hidden window refuses every capture: say it once.
+            if line != last_line {
+                output(line.clone());
+                last_line = line;
+            }
+        }
+        if c.stopped() {
+            return Ok(());
+        }
+        if let Some(why) = c.ended() {
+            return Err(format!("{why}: start again when it is open"));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,6 +385,75 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn serve_takes_no_text_and_still_refuses_drive_and_unbound_background() {
+        assert!(parse_args(&s(&["--serve"])).unwrap().serve);
+        assert!(!parse_args(&s(&[])).unwrap().serve, "one task stays the default");
+        assert!(parse_args(&s(&["--serve", "--text", "hi"])).is_err());
+        assert!(parse_args(&s(&["--serve", "--mode", "drive"])).is_err());
+        assert!(parse_args(&s(&["--serve", "--mode", "background"])).is_err());
+    }
+
+    /// A served session on the fake target, `polls` being the user's input.
+    fn served(
+        polls: Vec<Vec<crate::safety::UserEvent>>,
+    ) -> (
+        Client<crate::transport::MemTransport>,
+        crate::transport::MemTransport,
+        fakes::FakeHandles,
+    ) {
+        use crate::protocol::{encode, ev};
+        let (transport, mut brain) = crate::transport::mem_pair();
+        let (backends, h) = fakes::backends(Some(FAKE_TARGET));
+        let mut cfg = ClientConfig::new("test");
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: FAKE_TARGET,
+            name: "Fixture".into(),
+        };
+        let mut c = Client::new(cfg, transport, backends);
+        let created = serde_json::json!({"session": "s_1", "brain": "test"});
+        brain
+            .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+            .unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        let mut polls = polls.into_iter();
+        c.set_user_monitor(Box::new(move || polls.next().unwrap_or_default()));
+        (c, brain, h)
+    }
+
+    #[test]
+    fn serve_goes_on_after_a_task_ends_and_stops_on_escape_twice() {
+        use crate::protocol::{encode, ev};
+        use crate::safety::{UserEvent, UserEventKind};
+        let esc = |t| UserEvent {
+            kind: UserEventKind::KeyDown { escape: true },
+            tag: 0,
+            t,
+        };
+        let (mut c, mut brain, h) = served(vec![vec![]; 12].into_iter().chain([vec![esc(1.0), esc(1.2)]]).collect());
+        for (i, state) in ["done", "stopped"].iter().enumerate() {
+            let task = serde_json::json!({"task_id": i, "state": state, "title": "t"});
+            brain
+                .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 1.0, i as u64 + 2, &task))
+                .unwrap();
+        }
+        assert_eq!(serve(&mut c, &mut |_| {}), Ok(()));
+        assert!(c.stopped());
+        assert!(*h.grabs.borrow() >= 1, "the picture stays fresh between tasks");
+    }
+
+    #[test]
+    fn serve_ends_when_the_app_closes_or_the_brain_goes() {
+        let (mut c, _brain, h) = served(vec![]);
+        h.alive.borrow_mut().clear();
+        let err = serve(&mut c, &mut |_| {}).unwrap_err();
+        assert!(err.starts_with("the app was closed"), "{err}");
+        let (mut c, brain, _h) = served(vec![]);
+        drop(brain);
+        assert!(serve(&mut c, &mut |_| {}).unwrap_err().contains("closed the session"));
     }
 
     #[test]

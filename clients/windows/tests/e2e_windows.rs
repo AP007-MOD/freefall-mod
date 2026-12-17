@@ -426,3 +426,63 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     );
     assert!(b.input.held().is_empty(), "nothing went down");
 }
+
+/// The Allow / Deny box on a real desktop: each button, and a cancelled
+/// question that leaves nothing on screen.
+#[test]
+fn the_approval_box_answers_allow_deny_and_goes_away_when_cancelled() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::confirm::Confirmer;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetDlgItemTextW, IDCANCEL, IDOK, PostMessageW, WM_COMMAND,
+    };
+    use windows::core::{HSTRING, PCWSTR};
+
+    let title = HSTRING::from(win::confirm::TITLE);
+    // SAFETY: the title outlives the call.
+    let find = || unsafe { FindWindowW(PCWSTR::null(), &title) }.ok();
+    let until = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let label = |hwnd: HWND, id: i32| {
+        let mut text = [0u16; 32];
+        // SAFETY: the buffer is ours and its length goes with it.
+        let n = unsafe { GetDlgItemTextW(hwnd, id, &mut text) } as usize;
+        String::from_utf16_lossy(&text[..n])
+    };
+    let mut user = win::confirm::AskBox::default();
+    for (button, approved) in [(IDOK, true), (IDCANCEL, false)] {
+        user.ask("k1", "press delete", Duration::from_secs(60));
+        let mut hwnd = HWND::default();
+        until("the box is shown with its button names", &mut || {
+            hwnd = find().unwrap_or_default();
+            !hwnd.is_invalid() && label(hwnd, IDOK.0) == "Allow" && label(hwnd, IDCANCEL.0) == "Deny"
+        });
+        assert_eq!(user.poll(), None, "no answer before the user gives one");
+        // SAFETY: a button press posted to our own box.
+        unsafe { PostMessageW(Some(hwnd), WM_COMMAND, WPARAM(button.0 as usize), LPARAM(0)) }.unwrap();
+        let mut answer = None;
+        until("the box answers", &mut || {
+            answer = user.poll();
+            answer.is_some()
+        });
+        assert_eq!(answer, Some(("k1".to_string(), approved)));
+        until("the box closes", &mut || find().is_none());
+    }
+    user.ask("k2", "press delete", Duration::from_secs(60));
+    user.cancel(); // perhaps before it is on screen
+    let mut answer = None;
+    until("a cancelled box answers no", &mut || {
+        answer = user.poll();
+        answer.is_some()
+    });
+    assert_eq!(answer, Some(("k2".to_string(), false)));
+    until("a cancelled box goes away", &mut || find().is_none());
+}
