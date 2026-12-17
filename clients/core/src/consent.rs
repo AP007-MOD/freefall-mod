@@ -1,5 +1,4 @@
-//! Consent before the first frame of a real run,
-//! screen (`Disclosure.Consent`): the user sees who receives the screen, text
+//! Consent before the first frame of a real run: the user sees who receives the screen, text
 //! and audio, and says yes before anything is captured. The answer is kept
 //! per set of recipients in `~/.freefall/client-consent.json`: a run whose
 //! recipients were all accepted before goes ahead, a new one (another model,
