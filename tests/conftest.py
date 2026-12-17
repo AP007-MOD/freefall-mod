@@ -45,6 +45,9 @@ WINDOWS_KNOWN_FAILURES: dict[str, str] = {
     "tests/test_data_dir.py::test_brain_still_refuses_a_dir_others_could_write": POSIX_MODES,
     "tests/test_data_dir.py::test_brain_tightens_a_dir_others_could_only_read": POSIX_MODES,
     "tests/test_data_dir.py::test_task_store_creates_a_private_data_dir": POSIX_MODES,
+    # tests/test_doctor_data_folder.py
+    "tests/test_doctor_data_folder.py::test_a_folder_that_cannot_be_written_is_reported": POSIX_MODES,
+    "tests/test_doctor_data_folder.py::test_reporting_writes_nothing": POSIX_MODES,
     # tests/test_elements.py
     "tests/test_elements.py::test_denied_element_text_never_reaches_the_client": TMP_PATH,
     "tests/test_elements.py::test_element_command_cannot_bypass_confirmation": TMP_PATH,

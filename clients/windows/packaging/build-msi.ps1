@@ -148,7 +148,8 @@ $Want = ($PythonVersion -split '\.')[0..1] -join '.'
 $HostMinor = (& $HostPython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($LASTEXITCODE -ne 0) { throw "cannot run the host Python '$HostPython'" }
 if ($HostMinor -ne $Want) { throw "the host Python is $HostMinor; it must be $Want, like the embeddable Python" }
-# Every dependency is checked by scripts/brain_lock.py: each one is an exact pin in pyproject.toml, installed from scripts/brain-lock-windows.txt
+# scripts/brain_lock.py checks every dependency: each one is an exact pin in
+# pyproject.toml, installed from scripts/brain-lock-windows.txt
 # with --require-hashes --no-deps from PyPI only, with no pip config file and
 # no PIP_* variable from this machine. The lock must match the pins, and pip's
 # report must hold exact pins only. The brain itself is then built offline

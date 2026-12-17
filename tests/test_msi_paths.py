@@ -18,6 +18,10 @@ def test_msi_uses_literal_checkout_paths(tmp_path, checkout):
     script = root / SCRIPT
     script.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[1] / SCRIPT, script)
+    # The real check reads a PE file; the stand-in exe is not one (test_check_msi.py covers it).
+    check = root / "scripts/ci/check_msi.py"
+    check.parent.mkdir(parents=True)
+    check.write_text("", encoding="utf-8")
     exe = root / "clients/target/release/freefall-windows.exe"
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"fixture")

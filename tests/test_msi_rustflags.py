@@ -18,6 +18,10 @@ def test_msi_restores_rustflags(tmp_path, original, outcome):
     script = tmp_path / SCRIPT
     script.parent.mkdir(parents=True)
     shutil.copyfile(Path(__file__).resolve().parents[1] / SCRIPT, script)
+    # The real check reads a PE file; the stand-in exe is not one (test_check_msi.py covers it).
+    check = tmp_path / "scripts/ci/check_msi.py"
+    check.parent.mkdir(parents=True)
+    check.write_text("", encoding="utf-8")
     client = tmp_path / "clients/target/release/freefall-windows.exe"
     client.parent.mkdir(parents=True)
     client.write_bytes(b"fixture")
