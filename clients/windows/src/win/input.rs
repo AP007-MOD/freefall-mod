@@ -20,7 +20,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GUITHREADINFO, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowThreadProcessId,
-    PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
+    PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetForegroundWindow,
+    WindowFromPoint,
 };
 
 use super::{monitor, probe};
@@ -209,6 +210,41 @@ fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
     }
 }
 
+/// A top-level window is the bound instance's, a Store app's through its frame.
+fn front_is(h: HWND, target: TargetBinding) -> bool {
+    !h.0.is_null() && probe::owner_of(h).0 == target.pid && probe::start_time(target.pid) == Some(target.start_time)
+}
+
+/// Drive in Private mode: put the bound app in front, as a click on its
+/// taskbar button does, so keys and clicks land there. Windows lets the
+/// process that sent the last input do this, so an empty tagged mouse event
+/// goes first. Whether it worked is checked by `require_on_target`.
+fn bring_to_front(target: TargetBinding) {
+    // SAFETY: plain query.
+    let front = || unsafe { GetForegroundWindow() };
+    if front_is(front(), target) {
+        return;
+    }
+    let windows = probe::windows();
+    let Some((top, _)) = winlist::paint_order(&windows, target).last().copied() else {
+        return;
+    };
+    send(&[Record::Mouse {
+        dx: 0,
+        dy: 0,
+        data: 0,
+        flags: 0,
+    }]);
+    // SAFETY: a window handle of the target; a stale one fails harmlessly.
+    let _ = unsafe { SetForegroundWindow(probe::hwnd(top)) };
+    for _ in 0..25 {
+        if front_is(front(), target) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 impl WinInput {
     fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
         // SAFETY: GetAsyncKeyState only reads key state.
@@ -219,6 +255,10 @@ impl WinInput {
         if let Some(target) = target {
             // Private mode: the pointer and the keys stay on the bound app,
             // as in background mode. Checked before anything is sent.
+            keys::stays_in_app(events, &keys::held_vks(&self.held))?;
+            if self.held.is_empty() && keys::acts(events) {
+                bring_to_front(target);
+            }
             let mut cursor = POINT::default();
             // SAFETY: plain reads; results are checked before use.
             let (cursor, front) = unsafe {
@@ -241,7 +281,7 @@ impl WinInput {
                 events,
                 (cursor.x as f64, cursor.y as f64),
                 &on_target,
-                owned_by(front, target),
+                front_is(front, target),
             )?;
         }
         let (screen, front_layout) = screen_and_layout();
@@ -255,7 +295,7 @@ impl WinInput {
             |held: &Held| keys::modifier_guard(&|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0, &keys::held_vks(held));
         // SAFETY: a plain read.
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
-        let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
+        let on_target = |w: isize| target.is_none_or(|t| front_is(HWND(w as *mut _), t));
         let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);
         let driven = keys::drive(
             events,

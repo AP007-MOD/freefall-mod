@@ -155,6 +155,8 @@ pub struct Client<T: Transport> {
     confirmer: Option<Box<dyn Confirmer>>,
     /// The question on screen: its id, and when no answer becomes a no.
     confirming: Option<(String, Instant)>,
+    /// The user just clicked Allow: the next commands are what they allowed.
+    just_allowed: bool,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     pub said: Vec<String>,
@@ -188,6 +190,7 @@ impl<T: Transport> Client<T> {
             monitor: None,
             confirmer: None,
             confirming: None,
+            just_allowed: false,
             log: Vec::new(),
             said: Vec::new(),
             labels: Vec::new(),
@@ -443,6 +446,12 @@ impl<T: Transport> Client<T> {
             BrainEvent::Say(s) => self.said.push(s.text.clone()),
             BrainEvent::Error(e) => self.log.push(format!("brain error {}: {}", e.code, e.message)),
             BrainEvent::Commands(c) => {
+                // Drive: the mouse moves of clicking Allow are not a
+                // takeover of the step that was allowed. Read them before it
+                // is queued; Esc twice among them still stops everything.
+                if std::mem::take(&mut self.just_allowed) && self.queue.is_empty() && self.b.input.held().is_empty() {
+                    self.poll_user()?;
+                }
                 self.queue.extend(c.cmds.iter().cloned());
                 self.run_queue()?;
             }
@@ -505,6 +514,7 @@ impl<T: Transport> Client<T> {
                 self.confirming = None;
                 self.log
                     .push(if approved { "you allowed it" } else { "you denied it" }.into());
+                self.just_allowed = approved;
                 self.reply_confirm(id, approved)?;
             }
         }

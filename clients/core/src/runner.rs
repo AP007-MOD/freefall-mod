@@ -79,16 +79,14 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
-    // TODO(drive): drive stays refused until (1) a consent flow exists and
-    // (2) the drive fixes from the #55 review have run on a real Windows
-    // desktop: held keys left out of the modifier guard and released on Esc
-    // twice, takeover, a cut-short SendInput and exit (plan::Held,
-    // Input::release_all, Client's Drop); takeover firing while a batch runs
-    // (Client::poll_user before every command); drive points and keys
-    // refused outside the target in Private mode (keys::require_on_target).
-    // All are built and tested with fakes; none has run on Windows yet.
-    if a.mode == Mode::Drive {
-        return Err("drive mode needs the app's consent flow, which this headless client does not have".into());
+    // Drive uses the real mouse and keyboard: only in one named app (no
+    // whole-desktop Drive yet), and only for a run that acts. The consent
+    // question and the owner check are in `run_with_output`.
+    if a.mode == Mode::Drive && a.private.is_none() {
+        return Err("drive mode works in one app: add --private APP, for example --private notepad".into());
+    }
+    if a.mode == Mode::Drive && a.text.is_none() && !a.serve {
+        return Err("drive mode needs something to do: add --serve, or --text with a task".into());
     }
     // Background acts only on a bound app, and only --private binds one: a full
     // screen session would answer every acting line with no_target_app (#1155).
@@ -104,7 +102,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--serve] [--yes]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--private NAME] [--seconds N] [--serve] [--yes]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -173,6 +171,14 @@ pub fn main(client_name: &str, real: fn() -> Result<Backends, String>) -> i32 {
     }))
 }
 
+/// Drive on a brain this run did not start.
+pub const DRIVE_NEEDS_OWN_BRAIN: &str = "drive mode needs the brain this run starts itself, and another one is already \
+     running. Close it (the \"Freefall brain\" window on the taskbar), then start again";
+
+/// After commands ran, the next picture is taken this much later: the app
+/// had time to show what they did, and the AI app does not wait a second.
+const SETTLE: Duration = Duration::from_millis(500);
+
 /// What an OS binary adds to [`run`]: the real Private-mode target and the
 /// user-input monitor (low-level hooks on Windows).
 pub struct RunHooks {
@@ -240,6 +246,17 @@ pub fn run_with_output(
     cfg.owner_token = hooks.owner_token.clone().or_else(|| owner::from_env(&a.brain));
     let verified = cfg.owner_token.is_some();
     cfg.mode = a.mode;
+    if a.mode == Mode::Drive {
+        // Only the brain this run started may drive: one started by hand
+        // serves any local program.
+        if !verified {
+            return Err(DRIVE_NEEDS_OWN_BRAIN.into());
+        }
+        let app = a.private.as_deref().unwrap_or_default();
+        let gate = hooks.consent.as_mut().ok_or(consent::NO_DRIVE)?;
+        gate.check_drive(app, &mut output)?;
+        cfg.drive_consent = true;
+    }
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -409,18 +426,21 @@ fn wait_for_task<T: Transport>(
 /// away. A capture that fails (a locked screen, a window being resized) is
 /// reported and tried again: the brain acts on fresh frames only.
 fn serve<T: Transport>(c: &mut Client<T>, output: &mut impl FnMut(String)) -> Result<(), String> {
-    let mut last_frame = Instant::now();
+    let mut next_frame = Instant::now() + Duration::from_secs(1);
     let mut last_line = String::new();
     loop {
         c.poll_user()?;
         if !c.stopped() {
             c.pump(Duration::from_millis(100))?;
         }
-        if !c.stopped() && last_frame.elapsed() >= Duration::from_secs(1) {
+        if !c.results.is_empty() {
+            next_frame = Instant::now() + SETTLE;
+        }
+        if !c.stopped() && Instant::now() >= next_frame {
             if let Err(e) = c.capture_once() {
                 c.log.push(format!("capture failed: {e}"));
             }
-            last_frame = Instant::now();
+            next_frame = Instant::now() + Duration::from_secs(1);
         }
         for line in c.take_news() {
             // A hidden window refuses every capture: say it once.
@@ -792,12 +812,40 @@ mod tests {
     }
 
     #[test]
-    fn serve_takes_no_text_and_still_refuses_drive_and_unbound_background() {
+    fn serve_takes_no_text_and_refuses_unbound_drive_and_background() {
         assert!(parse_args(&s(&["--serve"])).unwrap().serve);
         assert!(!parse_args(&s(&[])).unwrap().serve, "one task stays the default");
         assert!(parse_args(&s(&["--serve", "--text", "hi"])).is_err());
         assert!(parse_args(&s(&["--serve", "--mode", "drive"])).is_err());
         assert!(parse_args(&s(&["--serve", "--mode", "background"])).is_err());
+        let one_app = ["--mode", "drive", "--private", "notepad"];
+        assert!(parse_args(&s(&one_app)).is_err(), "a connection check drives nothing");
+        assert!(parse_args(&s(&[&one_app[..], &["--serve"]].concat())).is_ok());
+    }
+
+    /// Drive stops before it connects without the owner token or the yes.
+    #[test]
+    fn drive_needs_its_own_brain_and_the_users_yes() {
+        let args = ["--serve", "--mode", "drive", "--private", "notepad", "--brain"];
+        // Nothing listens there: a run that got past both checks says so.
+        let a = parse_args(&s(&[&args[..], &["ws://127.0.0.1:1/v1/session"]].concat())).unwrap();
+        let run = |token: Option<&str>, answer: Option<&'static str>| {
+            let (backends, h) = fakes::backends(Some(FAKE_TARGET));
+            let hooks = RunHooks {
+                owner_token: token.map(str::to_string),
+                consent: answer
+                    .map(|yes| consent::Gate::new(None, true, Box::new(move |_: &str| Some(yes.to_string())))),
+                ..RunHooks::fake()
+            };
+            let e = run_with_output("freefall-test/0.1", &a, backends, hooks, |_| {}).unwrap_err();
+            assert_eq!(*h.grabs.borrow(), 0);
+            assert!(h.posted.borrow().is_empty());
+            e
+        };
+        assert_eq!(run(None, Some("yes")), DRIVE_NEEDS_OWN_BRAIN);
+        assert_eq!(run(Some("t"), None), consent::NO_DRIVE, "no one to ask");
+        assert_eq!(run(Some("t"), Some("")), consent::NO_DRIVE, "Enter is not a yes here");
+        assert!(run(Some("t"), Some("yes")).contains("cannot reach the brain"));
     }
 
     /// A served session on the fake target, `polls` being the user's input.
@@ -903,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_is_the_default_and_drive_is_refused() {
+    fn dry_run_is_the_default_and_drive_needs_one_app() {
         let a = parse_args(&s(&["--fake", "--text", "hi"])).unwrap();
         assert_eq!(
             (a.mode, a.fake, a.brain.as_str()),

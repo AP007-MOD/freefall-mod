@@ -20,6 +20,10 @@ pub const FILE: &str = "client-consent.json";
 /// Shows the question and reads the answer; None when no one can answer.
 pub type Ask = Box<dyn FnMut(&str) -> Option<String>>;
 
+/// Drive mode was not accepted: nothing was shared or touched.
+pub const NO_DRIVE: &str =
+    "Drive mode not started: it needs you to type yes in a terminal, every time. Nothing was touched";
+
 /// Names the recipients and asks for a yes, once per recipient set.
 pub struct Gate {
     /// Where the accepted set is kept. None: nothing is remembered (no home).
@@ -74,6 +78,24 @@ impl Gate {
         }
         let text = serde_json::to_string_pretty(&Stored { accepted }).expect("a set of strings serializes");
         std::fs::write(path, text).map_err(|e| format!("cannot keep the consent in {}: {e}", path.display()))
+    }
+
+    /// The Drive question, on every run: never remembered, not covered by
+    /// `--yes`, and Enter alone is a no, because this mode takes the user's
+    /// own mouse and keyboard.
+    pub fn check_drive(&mut self, app: &str, output: &mut dyn FnMut(String)) -> Result<(), String> {
+        let question = format!(
+            "Drive mode uses your real mouse and keyboard in {app}. Freefall brings {app} to the front when it acts, \
+             so anything you type at that moment can land there. Moving the mouse or typing interrupts a step, and \
+             Esc twice stops everything. Steps that delete, send, pay or close still ask first. \
+             Type yes and press Enter to allow it for this run, or just press Enter to stop: "
+        );
+        let yes = (self.ask)(&question).is_some_and(|a| a.trim().eq_ignore_ascii_case("yes"));
+        if !yes {
+            return Err(NO_DRIVE.into());
+        }
+        output(format!("consent: Drive mode allowed in {app} for this run"));
+        Ok(())
     }
 
     /// Ok once the user accepted every name in `recipients` (now or on an
@@ -290,6 +312,35 @@ mod tests {
         g.check(&names(&["Google"]), &mut |_| {}).unwrap();
         assert!(asked.borrow().is_empty());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn drive_needs_a_typed_yes_every_run_whatever_was_accepted() {
+        let d = dir("drive");
+        let path = d.join(FILE);
+        for (yes, answer) in [
+            (true, Some("\n")),
+            (false, Some("y\n")),
+            (false, Some("no\n")),
+            (true, None),
+        ] {
+            let (mut g, asked) = gate(&path, yes, &[answer]);
+            assert_eq!(
+                g.check_drive("notepad", &mut |_| {}),
+                Err(NO_DRIVE.into()),
+                "{answer:?}"
+            );
+            assert_eq!(asked.borrow().len(), 1, "--yes does not cover Drive");
+        }
+        let (mut g, asked) = gate(&path, false, &[Some("yes\n"), Some("YES\r\n")]);
+        let mut out = Vec::new();
+        g.check_drive("notepad", &mut |l| out.push(l)).unwrap();
+        g.check_drive("notepad", &mut |_| {}).unwrap();
+        assert_eq!(asked.borrow().len(), 2, "asked every time");
+        assert!(asked.borrow()[0].contains("real mouse and keyboard in notepad"));
+        assert_eq!(out, ["consent: Drive mode allowed in notepad for this run"]);
+        assert!(!path.exists(), "nothing is remembered");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

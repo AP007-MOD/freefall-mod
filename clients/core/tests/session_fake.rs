@@ -618,6 +618,62 @@ fn esc(t: f64) -> UserEvent {
     }
 }
 
+/// Answers Allow to every question.
+struct Allows(Option<String>);
+
+impl freefall_client_core::confirm::Confirmer for Allows {
+    fn ask(&mut self, id: &str, _summary: &str, _wait: Duration) {
+        self.0 = Some(id.into());
+    }
+    fn poll(&mut self) -> Option<(String, bool)> {
+        self.0.take().map(|id| (id, true))
+    }
+    fn cancel(&mut self) {
+        self.0 = None;
+    }
+}
+
+#[test]
+fn clicking_allow_is_not_a_takeover_of_the_step_it_allowed() {
+    let moves = || -> Vec<UserEvent> {
+        (0..5)
+            .map(|i| UserEvent {
+                kind: UserEventKind::MouseMove,
+                tag: 0,
+                t: 1.0 + f64::from(i) * 0.01,
+            })
+            .collect()
+    };
+    let allowed = |polls: Vec<Vec<UserEvent>>| {
+        let (mut c, mut brain, h) = drive_session();
+        c.set_confirmer(Box::new(Allows(None)));
+        brain.say(
+            "confirm.request",
+            json!({"confirm_id": "k1", "summary": "press enter", "countdown_s": 60.0}),
+        );
+        c.pump(T).unwrap();
+        c.pump(Duration::from_millis(1)).unwrap();
+        assert_eq!(brain.expect("confirm.reply")["approved"], json!(true));
+        c.set_user_monitor(monitor(polls));
+        brain.say("computer.commands", json!({"cmds": [cmd("c1", "press return")]}));
+        c.pump(T).unwrap();
+        (c, brain, h)
+    };
+    // The pointer was still moving when the box closed: the step runs.
+    let (_c, mut brain, h) = allowed(vec![moves()]);
+    let r = brain.expect("computer.command.results");
+    assert_eq!(r["results"][0]["ok"], json!(true), "{r}");
+    assert!(!h.posted.borrow().is_empty());
+    // Moving on while it is queued is a takeover as before.
+    let (_c, mut brain, h) = allowed(vec![moves(), moves()]);
+    assert_eq!(brain.expect("computer.input.nack")["scope"], json!("user-input"));
+    assert!(h.posted.borrow().is_empty());
+    // Esc twice among the first moves still stops everything.
+    let (c, mut brain, h) = allowed(vec![vec![esc(1.0), esc(1.2)]]);
+    assert_eq!(brain.expect("computer.input.nack")["scope"], json!("escape"));
+    assert!(c.stopped() && h.posted.borrow().is_empty());
+}
+
 #[test]
 fn escape_twice_releases_what_the_agent_holds() {
     let (mut c, mut brain, h) = drive_session();

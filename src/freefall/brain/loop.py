@@ -202,6 +202,10 @@ class BrainConfig:
     # refused here with feedback, and the rest of that turn is skipped: its
     # typing would land in the target app instead.
     background: bool = False
+    # The connected client cannot send Ctrl, Alt, Shift or Win chords in
+    # Background mode (freefall-windows posts window messages): such a line is
+    # refused before the gate, so the user is never asked about it.
+    background_no_modifiers: bool = False
     # The longest a run waits while the client holds screen frames (it
     # cannot hide a password field, or Accessibility is off) before it stops
     # and names the cause.
@@ -227,6 +231,9 @@ GLOBAL_COMBOS = [
 ]
 
 
+WINDOWS_MODIFIERS = {"cmd", "control", "option", "shift"}
+
+
 def chord_keys(keys: list[str]) -> set[str]:
     """The keys of a chord as compared: right-hand modifiers as left, fn and
     globe dropped (only control, cmd, option, shift and the main key count)."""
@@ -237,6 +244,15 @@ def chord_keys(keys: list[str]) -> set[str]:
 def global_shortcut(cmd: Command) -> bool:
     """True for a `press` of a system-wide shortcut, such as win or alt+tab."""
     return cmd.verb == "press" and chord_keys(cmd.args["keys"]) in GLOBAL_COMBOS
+
+
+def needs_drive_on_windows(cmd: Command) -> bool:
+    """A shortcut or held key with Ctrl, Alt, Shift or Win. Background mode on
+    Windows posts messages to the app, which do not change the keyboard state,
+    so the client refuses these: say so before the user is asked."""
+    if cmd.verb == "press":
+        return bool(chord_keys(cmd.args["keys"]) & WINDOWS_MODIFIERS)
+    return cmd.verb == "hold" and bool(chord_keys([cmd.args["key"]]) & WINDOWS_MODIFIERS)
 
 
 def same_app(opened: str, front: str) -> bool:
@@ -580,11 +596,17 @@ class Brain:
             return False
         if self.cfg.background and not self._releasing and (self._refused_turn or global_shortcut(cmd)):
             return True
+        if self._background_cannot(cmd):
+            return True
         if self.cfg.private_drive and not self._releasing and (self._refused_turn or global_shortcut(cmd)):
             return True
         if not self.cfg.guide and not self._releasing and (self._refused_turn or self._type_too_long(cmd)):
             return True  # a type line too long for this backend, and the rest of its turn
         return self.cfg.guide and cmd.verb not in GUIDE_VERBS
+
+    def _background_cannot(self, cmd: Command) -> bool:
+        limited = self.cfg.background and self.cfg.background_no_modifiers and not self._releasing
+        return limited and needs_drive_on_windows(cmd)
 
     def _lets_go(self, cmd: Command) -> bool:
         """A release that lets go of something: any key, or the mouse while it is held."""
@@ -636,6 +658,17 @@ class Brain:
                     )
                     self.print(f"  REFUSED {cmd.raw}: private mode")
                     self._log("private_refused", line=cmd.raw)
+                    self._finish_timing(timing)
+                    return
+                if self._background_cannot(cmd) and not global_shortcut(cmd):
+                    why = "shortcuts with Ctrl, Alt, Shift or Win need Drive mode"
+                    self.confirmed.append(f"{cmd.as_written} (refused: {why})")
+                    self.feedback.append(
+                        f"{cmd.as_written} refused: {why}. Use the app's menus or buttons instead. "
+                        "The rest of that turn was skipped."
+                    )
+                    self.print(f"  REFUSED {cmd.raw}: {why}")
+                    self._log("background_refused", line=cmd.raw)
                     self._finish_timing(timing)
                     return
                 self.confirmed.append(f"{cmd.as_written} (refused: background mode)")

@@ -4,6 +4,7 @@ import asyncio
 import hmac
 import json
 import os
+import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,8 +16,7 @@ from mcp.types import ImageContent, TextContent
 from starlette.responses import Response
 from pydantic import BaseModel, Field
 
-from ..config import load_config
-from ..server import Session, socket_path
+from ..server import socket_path
 
 Mode = Literal["dry-run", "background", "drive", "guide"]
 
@@ -53,14 +53,28 @@ class Decision(BaseModel):
     levels: int | None = Field(None, ge=2, le=10)
 
 
+NO_SESSION = (
+    "No Freefall session is running, so there is no screen to look at and nothing can be done. "
+    "Ask the user to start one: freefall-windows --serve --mode background --private APP"
+)
+# Lines the client hands to Windows as mouse or keyboard input. Nothing says
+# whether the app took them; `press #3` and `type #3` go through the app's own
+# controls, which answer.
+POSTED = re.compile(r"^(?!\w+\s+#)(?:click|double|drag|move|scroll|type|press|hold|release)\b.*\(ok\)$", re.S)
+
+
+def told(lines: list[str]) -> list[str]:
+    """What the caller reads: "ok" only for a step something confirmed."""
+    return [x.removesuffix("(ok)") + "(sent; look at the next picture)" if POSTED.match(x) else x for x in lines]
+
+
 class Bridge:
-    def __init__(self):
-        self.local = None
+    """Passes each tool call to the running session. With none (never
+    started, stopped with Esc twice, the app closed) every call is refused:
+    the MCP server itself never captures the screen."""
 
     async def close(self):
-        if self.local:
-            await self.local.close()
-            self.local = None
+        pass
 
     @staticmethod
     async def _open_windows(path):
@@ -100,15 +114,12 @@ class Bridge:
             finally:
                 writer.close()
             if token is not None and response.get("error") == "unauthorized":
-                response = {}  # endpoint file from an older run: use the local session
+                response = {}  # endpoint file from an older run: no session of ours
             if "error" in response:
                 raise ValueError(response["error"])
             if "value" in response:
-                await self.close()
                 return response["value"]
-        if not self.local:
-            self.local = Session(load_config())
-        return await self.local.call(op, **args)
+        raise ValueError(NO_SESSION)
 
 
 def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
@@ -172,8 +183,9 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
 
     @m.tool()
     async def freefall_act(lines: list[str]) -> list[str]:
-        """Run validated command lines in order through safety in the current mode. Coordinates are JPEG pixels."""
-        return await bridge.call("act", lines=lines)
+        """Run validated command lines in order through safety in the current mode. Coordinates are JPEG pixels.
+        "sent" means Windows took the input, not that the app did something: call freefall_observe to see."""
+        return told(await bridge.call("act", lines=lines))
 
     @m.tool()
     async def freefall_point(instruction: str) -> list[str]:
@@ -186,7 +198,7 @@ def build(bridge=None, host="127.0.0.1", port=8766, *, http=False):
             # as "invalid command batch", which names neither the tool nor the argument.
             raise ValueError("point needs an instruction, e.g. 'Click the \"Apply\" button'")
         quoted = instruction.replace("\\", "\\\\").replace('"', '\\"')
-        return await bridge.call("act", lines=[f'point "{quoted}"'])
+        return told(await bridge.call("act", lines=[f'point "{quoted}"']))
 
     @m.tool()
     async def freefall_decide(questions: list[Decision]) -> list[dict]:
@@ -214,7 +226,6 @@ def run(http):
         raise ValueError("MCP HTTP requires 127.0.0.1")
 
     async def serve_http():
-        # A shared local brain must survive individual stateless HTTP requests.
         bridge = Bridge()
         try:
             await build(bridge, host, int(port), http=True).run_streamable_http_async()

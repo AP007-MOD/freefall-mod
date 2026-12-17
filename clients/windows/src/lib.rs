@@ -54,8 +54,13 @@ pub fn disclosure(a: &Args) -> String {
     } else {
         "this run ends"
     };
+    let drive = if a.mode == freefall_client_core::protocol::Mode::Drive {
+        "Drive mode: it uses your real mouse and keyboard in that app. "
+    } else {
+        ""
+    };
     format!(
-        "Freefall is sharing {what} with the brain at {} until {until}. \
+        "{drive}Freefall is sharing {what} with the brain at {} until {until}. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
          Esc twice may not reach Freefall while a window running as administrator has focus; \
          click another window first, or close this terminal to stop.",
@@ -219,6 +224,14 @@ mod tests {
         let args = ["--serve".to_string(), "--private".to_string(), "notepad".to_string()];
         let a = runner::parse_args(&args).unwrap();
         assert!(disclosure(&a).contains("any AI app you connected to that brain over MCP"));
+    }
+
+    #[test]
+    fn drive_says_it_takes_the_mouse_and_keyboard() {
+        let args = ["--serve", "--mode", "drive", "--private", "notepad"].map(String::from);
+        let said = disclosure(&runner::parse_args(&args).unwrap());
+        assert!(said.contains("your real mouse and keyboard"), "{said}");
+        assert!(said.contains("only the windows of notepad"), "{said}");
     }
 
     #[test]

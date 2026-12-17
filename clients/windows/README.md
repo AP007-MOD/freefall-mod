@@ -6,7 +6,7 @@ WebSocket.
 
 ```
 freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-                 [--mode dry-run|background|guide] [--private APP] [--seconds N]
+                 [--mode dry-run|background|guide|drive] [--private APP] [--seconds N]
                  [--serve]
 freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
@@ -100,11 +100,13 @@ has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
 terminal running `freefall-windows`. The client says so before the first frame.
 
-Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
-`clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
-any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
-a real desktop yet.
+Drive mode works in one app (`--mode drive --private APP`, with `--serve` or
+`--text`). It runs only on the brain this client started itself (owner token),
+after the user types `yes`, on every run (`consent.rs`, `check_drive`). Before
+it acts it puts the bound app in front (`win/input.rs`, `bring_to_front`), then
+checks every point and key against it. Shortcuts Windows handles itself are
+refused (`keys.rs`, `stays_in_app`). `tests/e2e_windows.rs` runs it on the
+Windows runner's desktop. There is no whole-desktop Drive yet.
 
 The session sends `platform: "windows"` in `session.create`, so the brain plans
 ctrl shortcuts (`cmd` is the Windows key there), the safety gate confirms

@@ -369,8 +369,71 @@ fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
     assert!(decisions.contains(&Decision::KillAll), "{decisions:?}");
 }
 
-/// Drive mode is not reachable from the binary yet (runner.rs refuses it);
-/// this drives the real input backend directly on the runner's desktop.
+/// One-app Drive on a real desktop, with another window covering the app:
+/// the app comes to the front, real clicks and typing land in it, its own
+/// shortcuts work, and the ones that would leave it are refused.
+#[test]
+fn drive_brings_its_app_to_the_front_and_stays_in_it() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+    win::init().unwrap();
+    let fx = fixture();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let target = loop {
+        match win::find_target("freefall-fixture") {
+            Ok(t) => break t,
+            Err(e) if Instant::now() > deadline => panic!("{e}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    };
+    assert_eq!(target.pid, fx.pid);
+    // A second fixture opens at the same place, on top of the first.
+    let cover = fixture();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(win::find_target("freefall-fixture").unwrap().pid, cover.pid);
+
+    let mut b = win::backends(Some(target), false).unwrap();
+    let click = |x: f64, y: f64| {
+        [
+            PlannedEvent::MouseMove { x, y },
+            PlannedEvent::MouseDown { button: Button::Left },
+            PlannedEvent::MouseUp { button: Button::Left },
+        ]
+    };
+    let chord = |keys: [&str; 2]| {
+        let [a, z] = keys.map(String::from);
+        [
+            PlannedEvent::KeyDown { key: a.clone() },
+            PlannedEvent::KeyDown { key: z.clone() },
+            PlannedEvent::KeyUp { key: z },
+            PlannedEvent::KeyUp { key: a },
+        ]
+    };
+    let mut post = |e: &[PlannedEvent]| b.input.post(e, Mode::Drive, Some(target));
+    let typed = |text: &str| [PlannedEvent::Unicode { text: text.into() }];
+    // The Name field, then the button (the fixture's window is at 120,120).
+    assert_eq!(post(&click(300.0, 145.0)).unwrap(), "hid-events");
+    post(&typed("one two")).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    // Shift+Home selects the line, so the next text replaces it.
+    post(&chord(["shift", "home"])).unwrap();
+    post(&typed("three")).unwrap();
+    assert!(post(&chord(["alt", "tab"])).unwrap_err().contains("belongs to Windows"));
+    assert!(post(&chord(["cmd", "r"])).unwrap_err().contains("belongs to Windows"));
+    std::thread::sleep(Duration::from_millis(300));
+    post(&click(290.0, 247.0)).unwrap();
+    let pressed = fx
+        .out
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the app saw no press");
+    assert_eq!(pressed, "pressed name=three");
+    assert!(cover.out.try_recv().is_err(), "nothing reached the window on top");
+}
+
+/// This drives the real input backend directly on the runner's desktop.
 #[test]
 fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     if !enabled() {

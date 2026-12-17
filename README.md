@@ -2,7 +2,7 @@
 
 A Windows-only fork of [Freefall](https://github.com/walidboulanouar/freefall): a screen agent that sees an app, plans steps and does them. This fork removes the macOS and Linux apps and adds a mode that stays connected, so an AI app such as Claude can work in a Windows app over MCP.
 
-**Status:** preview. It controls one app at a time, in Background mode. Whole-desktop control (Drive) is not available in the client yet.
+**Status:** preview. It controls one app at a time, in Background mode or in one-app Drive mode. Whole-desktop control is not available yet.
 
 ## What is in here
 
@@ -52,14 +52,31 @@ The installer is not signed, so Windows SmartScreen may warn you. It needs admin
 | `freefall_decide` | Asks yes/no, choice or score questions about the picture |
 | `freefall_stop`, `freefall_set_mode` | Stops everything, or changes mode while idle |
 
+`freefall_act` answers `sent` when Windows took the input. That does not prove the app did something, so the AI should look at the next picture, which is always taken after the step.
+
+### Drive mode: shortcuts and real clicks in one app
+
+Background mode cannot send Ctrl, Alt, Shift or Win shortcuts, and some apps ignore its clicks. Drive mode uses your real mouse and keyboard in the one app you name:
+
+```powershell
+$env:FREEFALL_DECIDER = "local"
+freefall-windows --serve --mode drive --private notepad
+```
+
+- It asks you to type `yes` every time. Pressing Enter alone, or `--yes`, does not allow it.
+- It brings the app to the front when it acts, so do not type elsewhere while it works. Moving the mouse or typing during a step interrupts it.
+- It stays in that app: Win-key shortcuts, Alt+Tab, Alt+Esc and Ctrl+Esc are refused, and so are clicks on any other window.
+- Esc twice and the Allow / Deny box work as in Background mode.
+- It starts its own brain. Close any open "Freefall brain" window first.
+
 If another program already uses port 8765, Freefall takes the next one and tells you the `FREEFALL_PORT` value to add under `"env"` in that entry.
 
-With no client connected, the MCP server can look at the screen and plan, but never clicks.
+With no session running (before you start one, or after Esc twice), the MCP server refuses everything. It never looks at the screen itself.
 
 ## Safety
 
 - **Esc twice** within a second stops everything and disconnects. It may not work while a window running as administrator has focus; click another window first.
-- **Allow / Deny box** before steps you cannot undo, such as deleting, sending, paying or closing. Deny is the default button, and no answer means no.
+- **Allow / Deny box** before steps you cannot undo, such as deleting, sending, paying or closing (a close button counts as well as a shortcut). Deny is the default button, and no answer means no.
 - **One app only** with `--private`: nothing else is captured or clicked. Windows draws a yellow border around what is shared.
 - **Password fields** are never read. Their place in the picture is whatever the app shows, which is normally dots.
 - **What leaves your PC:** pictures of the shared app go to the AI you connect. Freefall itself has no telemetry.

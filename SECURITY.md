@@ -8,7 +8,7 @@ Report problems in this fork privately through a security advisory on this repos
 
 ## What it does to stay safe
 
-- **Dry-run by default.** The client clicks nothing unless you pass `--mode background` and name one app with `--private`.
+- **Dry-run by default.** The client clicks nothing unless you pass `--mode background` or `--mode drive` and name one app with `--private`. Drive uses your real mouse and keyboard, and needs a typed `yes` on every run.
 - **Stop.** Esc twice within 1 s stops the run and releases held keys. Windows does not pass keys meant for an administrator window to Freefall, so click another window first in that case.
 - **Asks first.** Sending, deleting, paying, closing and entering credentials show an Allow / Deny box. No answer, a stop or the end of the task all mean no.
 - **Password fields.** Their values are never read through UI Automation, and a password field is never acted on by element. They are not covered up in the picture.

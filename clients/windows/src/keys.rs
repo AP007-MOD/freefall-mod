@@ -328,6 +328,47 @@ pub fn held_vks(held: &Held) -> Vec<u16> {
         .collect()
 }
 
+/// Private mode in drive: shortcuts Windows handles itself would leave the
+/// bound app (Start, Run, lock, the app switcher, Task Manager), so anything
+/// with the Win key, Alt+Tab, Alt+Esc and Ctrl+Esc (with or without Shift) is
+/// refused before anything is sent. `held` are the keys the agent holds.
+pub fn stays_in_app(events: &[PlannedEvent], held: &[u16]) -> Result<(), String> {
+    let mut down = held.to_vec();
+    for e in events {
+        match e {
+            PlannedEvent::KeyDown { key } => {
+                let Vk::Code(vk) = virtual_key(key)? else { continue };
+                down.push(vk);
+                let has = |any: &[u16]| down.iter().any(|d| any.contains(d));
+                let (alt, ctrl) = (has(&[0xA4, 0xA5]), has(&[0xA2, 0xA3]));
+                let (tab, escape) = (has(&[0x09]), has(&[0x1B]));
+                if has(&[0x5B, 0x5C]) || (alt && (tab || escape)) || (ctrl && escape) {
+                    return Err(
+                        "bad_command: that shortcut belongs to Windows, and this session works in one app".into(),
+                    );
+                }
+            }
+            PlannedEvent::KeyUp { key } => {
+                if let Ok(Vk::Code(vk)) = virtual_key(key) {
+                    down.retain(|d| *d != vk);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Does this batch press, type, move or scroll, rather than only let go or wait?
+pub fn acts(events: &[PlannedEvent]) -> bool {
+    events.iter().any(|e| {
+        !matches!(
+            e,
+            PlannedEvent::KeyUp { .. } | PlannedEvent::MouseUp { .. } | PlannedEvent::Sleep { .. }
+        )
+    })
+}
+
 /// Private mode in drive: every point the pointer moves to, presses or
 /// scrolls at must be on the bound app's own window (`on_target`, from
 /// WindowFromPoint), and keys go out only while that app is in front
@@ -1414,6 +1455,49 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn shortcuts_that_leave_the_app_are_refused_and_its_own_are_not() {
+        let press = |keys: &[&str]| {
+            let down = keys.iter().map(|k| PlannedEvent::KeyDown { key: k.to_string() });
+            let up = keys.iter().rev().map(|k| PlannedEvent::KeyUp { key: k.to_string() });
+            down.chain(up).collect::<Vec<_>>()
+        };
+        for leaves in [
+            &["cmd"][..],
+            &["win", "r"],
+            &["rightcmd", "l"],
+            &["alt", "tab"],
+            &["option", "shift", "tab"],
+            &["rightoption", "escape"],
+            &["ctrl", "escape"],
+            &["control", "shift", "escape"],
+        ] {
+            assert!(stays_in_app(&press(leaves), &[]).is_err(), "{leaves:?}");
+        }
+        for own in [
+            &["ctrl", "s"][..],
+            &["ctrl", "w"],
+            &["ctrl", "shift", "tab"],
+            &["alt", "f4"],
+            &["alt", "f"],
+            &["shift", "tab"],
+            &["escape"],
+            &["tab"],
+        ] {
+            assert!(stays_in_app(&press(own), &[]).is_ok(), "{own:?}");
+        }
+        // Alt held by an earlier line counts; Alt let go before Tab does not.
+        assert!(stays_in_app(&press(&["tab"]), &[0xA4]).is_err());
+        assert!(stays_in_app(&[press(&["alt"]), press(&["tab"])].concat(), &[]).is_ok());
+    }
+
+    #[test]
+    fn only_acting_batches_bring_the_app_to_the_front() {
+        let up = PlannedEvent::KeyUp { key: "control".into() };
+        assert!(!acts(&[up.clone(), PlannedEvent::Sleep { ms: 5 }]));
+        assert!(acts(&[up, PlannedEvent::Unicode { text: "a".into() }]));
     }
 
     #[test]

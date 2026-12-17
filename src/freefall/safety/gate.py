@@ -596,6 +596,23 @@ CLOSE_COMBOS = [{"cmd", "q"}, {"cmd", "w"}]
 # a tab or document, Ctrl+Q quits (Linux apps, Firefox, Chrome).
 WINDOWS_CLOSE_COMBOS = [{"option", "f4"}, {"control", "f4"}, {"control", "w"}, {"control", "q"}]
 CLOSE_REASON = "quits or closes"
+# The same by mouse: the X of a window or a tab, File > Close, Exit. Named
+# by what the control says it does ("Close", "Close Tab", "Exit").
+CLOSE_NAME = re.compile(r"^\s*(?:close|exit|quit)\b", re.I)
+# Controls that only hold text or open a place: a tab, link or list row
+# called "Close friends" closes nothing.
+NOT_A_CLOSE_CONTROL = frozenset(
+    {"tab", "link", "row", "cell", "text", "field", "combobox", "document", "window"}
+    | {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "AXStaticText", "AXLink", "AXRow", "AXCell"}
+)
+
+
+def closes_by_click(el: dict) -> bool:
+    """A button or menu item that closes a tab, a window or the app. The
+    Close button of a dialog only dismisses the dialog, so it does not count."""
+    if str(el.get("role") or "") in NOT_A_CLOSE_CONTROL or element_dialog(el):
+        return False
+    return any(CLOSE_NAME.match(n) for n in element_names(el))
 
 
 # $'...' as bash reads it (ANSI-C quoting). One linear scan per string, no
@@ -1819,7 +1836,8 @@ class SafetyGate:
     def floor(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
-        help "Move to Trash", a Submit button); or a button in a dialog whose
+        help "Move to Trash", a Submit button); a control that closes a tab, a
+        window or the app (closes_by_click); or a button in a dialog whose
         title or text is risky (OK under "Delete Report 12?"), unless the
         button backs out (Cancel, No)."""
         if under and risky(under):
@@ -1827,6 +1845,8 @@ class SafetyGate:
         for el in SafetyGate._elements(cmd, targets):
             names = element_names(el)
             if any(risky(n) for n in names):
+                return f"target is {element_describe(el)}"
+            if cmd.verb not in TEXT_VERBS and closes_by_click(el):
                 return f"target is {element_describe(el)}"
             dialog = element_dialog(el)
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):

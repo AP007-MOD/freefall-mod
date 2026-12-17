@@ -86,6 +86,13 @@ async def ack(ws, c, ok=True):
     )
 
 
+async def look_again(ws, s, seq=18):
+    """The client's next picture, once the app had time to react to an act."""
+    while s.fresh_after is not None and s.clock.now() <= s.fresh_after:
+        await asyncio.sleep(0.02)
+    await ws.send(frame(seq))
+
+
 def test_streaming_and_audio(monkeypatch):
     ready = asyncio.Event()
 
@@ -152,6 +159,7 @@ def test_held_modifier_runs_without_confirmation_but_delete_asks(monkeypatch):
                 await ack(ws, command)
             assert all("denied" not in r for r in await work)
             assert not s.held
+            await look_again(ws, s)
             # Deleting still asks, and a no is a no.
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
             q = await until(ws, "confirm.request")
@@ -418,34 +426,28 @@ def test_local_observe_uses_capture_settings(monkeypatch):
     asyncio.run(run())
 
 
-def test_fallback_starts_capture_and_simulates(monkeypatch, tmp_path):
+def test_without_a_session_nothing_is_looked_at(monkeypatch):
+    """After Esc twice (or before any session) the MCP server never captures
+    the screen itself: every tool says to start a session."""
     from freefall.mcp import Bridge
-    from freefall.capture.capturer import Capturer
-    from freefall.types import DisplayGeometry, Frame
+    from freefall.capture import backends
 
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("freefall.mcp.socket_path", lambda _: "unused")
-    monkeypatch.setattr("freefall.mcp.load_config", lambda: Config(provider="fake", decider="fake"))
-    display = DisplayGeometry(1, 0, 0, 128, 96, 1)
-    monkeypatch.setattr("freefall.capture.displays.pick_display", lambda _: display)
-    monkeypatch.setattr("freefall.capture.backends.make_backend", lambda *_: None)
-
-    def fake_start(self):
-        self.ring.push(Frame(frame()[13:], 128, 96, 0, display=display))
-        return self
-
-    monkeypatch.setattr(Capturer, "start", fake_start)
+    monkeypatch.setattr(backends, "make_backend", lambda *_: pytest.fail("captured the screen"))
 
     async def run():
         bridge = Bridge()
-        try:
-            assert (await bridge.call("observe"))["mode"] == "dry-run"
-            assert "simulated" in (await bridge.call("act", lines=["click 2 3"]))[0]
-            for mode in ("background", "drive"):
-                with pytest.raises(ValueError):
-                    await bridge.call("set_mode", mode=mode)
-        finally:
-            await bridge.close()
+        for op, args in [
+            ("observe", {}),
+            ("act", {"lines": ["click 2 3"]}),
+            ("decide", {"questions": []}),
+            ("run_task", {"text": "hello"}),
+            ("tasks", {}),
+            ("set_mode", {"mode": "background"}),
+        ]:
+            with pytest.raises(ValueError, match="No Freefall session is running"):
+                await bridge.call(op, **args)
+        await bridge.close()
 
     asyncio.run(run())
 
@@ -469,6 +471,7 @@ def test_confirmation_approval_and_task_events(monkeypatch):
             assert c["mode"] == "background" and c["frame_seq"] == 17
             await ack(ws, c)
             assert (await work) == [f"{DELETE} (ok)"]
+            await look_again(ws, s)
             task = s.tasks.add("one")
             await send(ws, "task.dismiss", task_id=task.id)
             await until(ws, "task.updated", state="stopped")

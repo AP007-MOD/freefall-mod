@@ -244,6 +244,7 @@ def failure_note(result, message: str) -> str:
 
 # How long stop waits for cancelled Live tools to send their "stopped" reply.
 LIVE_TOOL_STOP_WAIT_S = 2.0
+ACT_SETTLE_S = 0.3  # an app's time to show what a direct command did
 
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120
@@ -253,6 +254,7 @@ class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
         self.local = ws is None
+        self.client_name = ""  # `client` in session.create, e.g. freefall-windows/0.3
         self.cfg = cfg
         self.id = "s_" + uuid.uuid4().hex
         self.clock = SessionClock()
@@ -460,6 +462,8 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        client = data.get("client")
+        self.client_name = client if isinstance(client, str) else ""
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
             raise ValueError("invalid target_app")
@@ -1015,6 +1019,7 @@ class Session:
                 platform=self.platform,
                 app_client=not self.local,
                 background=self.mode == "background",
+                background_no_modifiers=self.client_name.startswith("freefall-windows/"),
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
@@ -1757,7 +1762,13 @@ class Session:
 
                 async def act():
                     await self.fresh()
-                    return await self.brain().raw(args["lines"])
+                    done = await self.brain().raw(args["lines"])
+                    if not self.local and any(line.endswith(" (ok)") for line in done):
+                        # The app needs a moment to show what the lines did:
+                        # the next observe or act waits for a later picture,
+                        # so a caller never repeats a step that worked.
+                        self.fresh_after = self.clock.now() + ACT_SETTLE_S
+                    return done
 
                 self.job = asyncio.create_task(act())
                 try:

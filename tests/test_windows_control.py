@@ -44,7 +44,7 @@ def test_control_port_needs_the_run_token_and_removes_its_endpoint(tmp_path):
     asyncio.run(run())
 
 
-def test_bridge_reads_the_endpoint_or_falls_back(tmp_path):
+def test_bridge_reads_the_endpoint_or_gives_none(tmp_path):
     async def run():
         async def handler(reader, writer):
             writer.close()
@@ -93,9 +93,9 @@ def test_windows_serve_and_bridge_end_to_end(monkeypatch, tmp_path):
                     break
                 await asyncio.sleep(0.01)
             bridge = Bridge()
-            # No app connected: the brain answers offline and the bridge uses
-            # its local dry-run session.
-            assert isinstance(await bridge.call("tasks"), list)
+            # No app connected: the brain answers offline and nothing stands in.
+            with pytest.raises(ValueError, match="No Freefall session is running"):
+                await bridge.call("tasks")
             await bridge.close()
         finally:
             task.cancel()

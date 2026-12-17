@@ -96,7 +96,6 @@ def test_mcp_control_still_reaches_the_apps_session(monkeypatch):
                 assert (await _create(hub)).code == 1008  # a stranger is refused; the app stays the only session
                 bridge = mcp.Bridge()
                 assert await bridge.call("tasks") == []
-                assert bridge.local is None  # the app's session answered, not a local fallback
                 assert await bridge.call("set_mode", mode="dry-run") == {"mode": "dry-run"}
                 assert len(hub.sessions) == 1
 
