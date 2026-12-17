@@ -16,7 +16,7 @@ A Windows-only fork of [Freefall](https://github.com/walidboulanouar/freefall): 
 
 ## Install
 
-Every push builds an installer. In this repository open **Actions**, pick the latest **CI** run with a green check, and download **freefall-windows-msi** under Artifacts. Unzip it and run the `.msi`.
+GitHub builds the installer. In this repository open **Actions**, pick the latest **CI** run with a green check, and download **freefall-windows-msi** under Artifacts (kept for 14 days). If there is none, open **CI** and click **Run workflow**. Unzip it and run the `.msi`.
 
 The installer is not signed, so Windows SmartScreen may warn you. It needs administrator rights, installs to `C:\Program Files\Freefall` and adds `freefall-windows` to PATH.
 
