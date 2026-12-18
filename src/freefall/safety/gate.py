@@ -615,6 +615,82 @@ def closes_by_click(el: dict) -> bool:
     return any(CLOSE_NAME.match(n) for n in element_names(el))
 
 
+# Close controls that some apps do not show to the accessibility tree at all.
+# Windows Notepad (WinUI) lists neither a tab's X nor the window's Minimize,
+# Maximize and Close buttons, even in the UI Automation raw view (0.3.1 test,
+# 18 Dec 2026): a pixel click on them found only the tab, or nothing, and ran
+# without asking. So where such a button usually sits, the position asks.
+TAB_ROLES = frozenset({"tab", "AXTab"})
+TAB_CLOSE_ZONE_MAX = 48  # px at the right end of a tab where its X sits
+TAB_CLOSE_ZONE_MIN = 16
+CORNER_W = 160  # Windows caption buttons: about 3 x 46 px, top right
+CORNER_H = 50
+# A smaller window keeps a smaller corner: an eighth of its width, a tenth of
+# its height (so a 1600 x 849 frame gets the full 160 x 50).
+CORNER_W_SHARE = 8
+CORNER_H_SHARE = 10
+# Under the corner, a named control of these roles is the button itself and
+# its name decides (a named Close button already asks by closes_by_click).
+CORNER_NAMED_CONTROLS = frozenset({"button", "menuitem", "link", "checkbox", "radio", "combobox", "slider", "field"})
+
+
+# How closes_by_position reasons begin; the Allow/Deny box shows them after
+# the line (dispatch.ask), like a named target.
+POSITION_REASONS = ("the right end of ", "the window's top-right corner")
+
+
+def click_point(cmd: Command) -> tuple[float, float] | None:
+    """Where a pixel click, double click or drop lands, or None."""
+    a = cmd.args
+    if cmd.verb in ("click", "double") and "x" in a and "y" in a:
+        return a["x"], a["y"]
+    if cmd.verb == "drag" and "x2" in a and "y2" in a:
+        return a["x2"], a["y2"]
+    return None
+
+
+def tab_close_zone(el: dict, x: float, y: float) -> bool:
+    """The point is in the right end of a tab, where its X usually is."""
+    if str(el.get("role") or "") not in TAB_ROLES:
+        return False
+    try:
+        ex, ey, w, h = (float(el[k]) for k in ("x", "y", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    zone = max(TAB_CLOSE_ZONE_MIN, min(TAB_CLOSE_ZONE_MAX, w / 3))
+    return ex + w - zone <= x < ex + w and ey <= y < ey + h
+
+
+def window_corner(x: float, y: float, size: tuple[int, int] | None) -> bool:
+    """The point is in the frame's top-right corner, where Windows draws
+    Minimize, Maximize and Close."""
+    if not size:
+        return False
+    width, height = size
+    w = min(CORNER_W, width / CORNER_W_SHARE)
+    h = min(CORNER_H, height / CORNER_H_SHARE)
+    return x >= width - w and y < h
+
+
+def closes_by_position(
+    cmd: Command, targets: Sequence[dict] = (), size: tuple[int, int] | None = None, platform: str = ""
+) -> str:
+    """Why a pixel click may close a tab or window though nothing named Close
+    is under it, or "". Only ever adds a question."""
+    point = click_point(cmd)
+    if point is None or command_element(cmd):
+        return ""
+    x, y = point
+    for el in targets:
+        if tab_close_zone(el, x, y):
+            return f"the right end of {element_describe(el)}, where its Close button usually is"
+    if platform == "windows" and window_corner(x, y, size):
+        named = [el for el in targets if str(el.get("role") or "") in CORNER_NAMED_CONTROLS and element_names(el)]
+        if not named:
+            return "the window's top-right corner, where Minimize, Maximize and Close are"
+    return ""
+
+
 # $'...' as bash reads it (ANSI-C quoting). One linear scan per string, no
 # regular expression: a body is read to its closing quote whatever it holds.
 _ANSI_C_KEEP = re.compile(r"[\w./-]")
@@ -1833,7 +1909,13 @@ class SafetyGate:
         return element_describe(el) + (f" in dialog {quote(dialog[:200])}" if dialog else "")
 
     @staticmethod
-    def floor(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
+    def floor(
+        cmd: Command,
+        under: str = "",
+        targets: Sequence[dict] = (),
+        size: tuple[int, int] | None = None,
+        platform: str = "",
+    ) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
         help "Move to Trash", a Submit button); a control that closes a tab, a
@@ -1851,7 +1933,7 @@ class SafetyGate:
             dialog = element_dialog(el)
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
-        return ""
+        return closes_by_position(cmd, targets, size, platform)
 
     @staticmethod
     def fast_field(el: object) -> bool:
@@ -1977,7 +2059,8 @@ class SafetyGate:
             if why is not None:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
-            floor = self.floor(cmd, under, targets)
+            size = (frame.width, frame.height) if frame is not None else None
+            floor = self.floor(cmd, under, targets, size, self.platform)
             if not floor and presses_focus(cmd) and not command_element(cmd) and not targets and not under:
                 floor = "the focused element is unknown"
             if not floor and presses_return(cmd):

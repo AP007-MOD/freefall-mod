@@ -9,7 +9,8 @@
 //!
 //! OS-neutral: the tests stand a shell script in for the brain's Python.
 
-use std::io::{BufRead, BufReader, Read};
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -24,6 +25,31 @@ use freefall_client_core::owner::{self, Place};
 pub const START_WAIT: Duration = Duration::from_secs(60);
 /// The most brain output lines kept for an error (the last ones).
 const KEEP_LINES: usize = 200;
+/// The brain's output of the latest run this client started, in the data
+/// folder (`~/.freefall`, or FREEFALL_DATA_DIR): each step's safety verdict
+/// (`gate: allow click 940 40 [...]`) and notes. Typed text is not in it.
+/// Before 0.3.2 the output was kept only in memory and lost at exit, so a
+/// click that ran without asking left no trace of why (0.3.1 test).
+pub const LOG_FILE: &str = "brain.log";
+
+/// Where [`LOG_FILE`] goes: FREEFALL_DATA_DIR, else `~/.freefall` (the
+/// brain's own default data folder), USERPROFILE first on Windows as in
+/// `consent::default_path`.
+pub fn log_path() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("FREEFALL_DATA_DIR").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir).join(LOG_FILE));
+    }
+    freefall_client_core::consent::default_path().and_then(|p| p.parent().map(|d| d.join(LOG_FILE)))
+}
+
+/// A fresh log file at `path` (its folder created), or None: the run goes on
+/// without one.
+fn open_log(path: &Path) -> Option<Arc<Mutex<File>>> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).ok()?;
+    }
+    File::create(path).ok().map(|f| Arc::new(Mutex::new(f)))
+}
 
 /// The bundled brain's Python for the client at `exe`:
 /// `<install>\bin\freefall-windows.exe` -> `<install>\brain\python\python.exe`.
@@ -72,7 +98,18 @@ pub struct StartedBrain {
 impl StartedBrain {
     /// Start `cmd` and wait up to `wait` for it to listen at `addr`. The
     /// error says why it did not, with what the brain printed.
-    pub fn start(mut cmd: Command, addr: SocketAddr, wait: Duration) -> Result<Self, String> {
+    pub fn start(cmd: Command, addr: SocketAddr, wait: Duration) -> Result<Self, String> {
+        Self::start_logged(cmd, addr, wait, None)
+    }
+
+    /// [`start`](Self::start), also writing every output line to `log`.
+    pub fn start_logged(
+        mut cmd: Command,
+        addr: SocketAddr,
+        wait: Duration,
+        log: Option<&Path>,
+    ) -> Result<Self, String> {
+        let log = log.and_then(open_log);
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -87,10 +124,10 @@ impl StartedBrain {
         let output = Arc::new(Mutex::new(Vec::new()));
         let mut readers = Vec::new();
         if let Some(out) = child.stdout.take() {
-            readers.push(read_lines(out, output.clone()));
+            readers.push(read_lines(out, output.clone(), log.clone()));
         }
         if let Some(err) = child.stderr.take() {
-            readers.push(read_lines(err, output.clone()));
+            readers.push(read_lines(err, output.clone(), log.clone()));
         }
         let mut brain = StartedBrain { child, output, readers };
         let start = Instant::now();
@@ -166,13 +203,22 @@ impl Drop for StartedBrain {
     }
 }
 
-fn read_lines(stream: impl Read + Send + 'static, output: Arc<Mutex<Vec<String>>>) -> JoinHandle<()> {
+fn read_lines(
+    stream: impl Read + Send + 'static,
+    output: Arc<Mutex<Vec<String>>>,
+    log: Option<Arc<Mutex<File>>>,
+) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
         while matches!(reader.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
             let line = String::from_utf8_lossy(&buf).trim_end().to_string();
             buf.clear();
+            if let Some(log) = &log {
+                let mut f = log.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = writeln!(f, "{line}");
+                let _ = f.flush();
+            }
             let mut lines = output.lock().unwrap_or_else(|e| e.into_inner());
             lines.push(line);
             if lines.len() > KEEP_LINES {
@@ -244,7 +290,11 @@ pub fn ensure_with(url: &str, exe: &Path, wait: Duration, launcher: Option<Strin
             }
             eprintln!("Starting the bundled brain on {addr}. It stops when this run ends.");
             let token = owner::random_hex()?;
-            let started = StartedBrain::start(command(&python, addr, &token), addr, wait)?;
+            let log = log_path();
+            if let Some(path) = &log {
+                eprintln!("The brain's notes and safety verdicts go to {}.", path.display());
+            }
+            let started = StartedBrain::start_logged(command(&python, addr, &token), addr, wait, log.as_deref())?;
             Ok(Ensured {
                 started: Some(started),
                 url: owner::url(addr),
@@ -377,6 +427,22 @@ mod tests {
             "{err}"
         );
         assert!(err.contains("\nbrain: brain python: test"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_brain_output_is_kept_in_its_log_file() {
+        let dir = std::env::temp_dir().join(format!("freefall-brain-log-{}", std::process::id()));
+        let log = dir.join("sub").join(LOG_FILE);
+        let cmd = sh("echo '  gate: allow click 940 40 [risk 0.05]'; echo 'note: x' >&2; exit 3");
+        let _ = StartedBrain::start_logged(cmd, free_addr(), START_WAIT, Some(&log));
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains("  gate: allow click 940 40 [risk 0.05]\n"), "{text}");
+        assert!(text.contains("note: x\n"), "{text}");
+        // A new run starts a fresh file.
+        let _ = StartedBrain::start_logged(sh("echo second; exit 3"), free_addr(), START_WAIT, Some(&log));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "second\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

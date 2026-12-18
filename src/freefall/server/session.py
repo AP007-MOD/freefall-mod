@@ -244,7 +244,10 @@ def failure_note(result, message: str) -> str:
 
 # How long stop waits for cancelled Live tools to send their "stopped" reply.
 LIVE_TOOL_STOP_WAIT_S = 2.0
-ACT_SETTLE_S = 0.3  # an app's time to show what a direct command did
+# An app's time to show what a direct command did. 0.3 s was too short for
+# Windows Notepad (0.3.1 test, 18 Dec 2026): twice the next picture still
+# showed the screen before the step, and only a second look caught up.
+ACT_SETTLE_S = 0.8
 
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120

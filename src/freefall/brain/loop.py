@@ -800,6 +800,20 @@ class Brain:
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
 
+    def _gate_line(self, cmd: Command, verdict) -> str:
+        """One line per acting step for the log (brain.log): the gate's verdict,
+        score and reason, and what a pixel click lands on. Typed text is
+        given as its length only, so the log never holds what was typed."""
+        text = cmd.args.get("text") if cmd.verb in ("type", "el_type") else None
+        line = f"{cmd.verb} ({len(text)} characters)" if isinstance(text, str) else cmd.raw
+        parts = [f"risk {verdict.risk:.2f}" if verdict.risk is not None else "no score"]
+        if verdict.reason:
+            parts.append(verdict.reason)
+        where = self._under(cmd)
+        if where:
+            parts.append(f"on {where}")
+        return f"  gate: {verdict.action} {line} [{'; '.join(parts)}]"
+
     def _under(self, cmd: Command) -> str:
         """For a pixel click, the smallest element of this turn's table under
         the point (`button "Delete selected"`); "" when there is no table, no
@@ -1338,6 +1352,8 @@ class Brain:
         else:
             verdict = await self._finalize(cmd, await assessment)
         timing.extra["verdict"] = verdict.action
+        if cmd.verb in MUTATING:
+            self.print(self._gate_line(cmd, verdict))
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend
         if verdict.risk is not None:

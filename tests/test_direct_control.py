@@ -12,6 +12,7 @@ from freefall.commands import parse_line
 from freefall.decide.local import LocalDecider
 from freefall.mcp import told
 from freefall.safety.gate import SafetyGate
+from freefall.server.session import ACT_SETTLE_S
 from test_server import ack, client, frame, until
 
 
@@ -95,9 +96,15 @@ def test_the_next_picture_is_later_than_the_action():
             await ws.send(frame(18))  # taken before the app could react
             await asyncio.sleep(0.1)
             assert not look.done()
-            await asyncio.sleep(0.4)
+            # Still inside the settle time: Notepad had not drawn the step
+            # 0.3 s after it (0.3.1 test), so a picture this early is refused.
+            await asyncio.sleep(ACT_SETTLE_S / 2)
             await ws.send(frame(19))
+            await asyncio.sleep(0.1)
+            assert not look.done()
+            await asyncio.sleep(ACT_SETTLE_S / 2 + 0.2)
+            await ws.send(frame(20))
             async with asyncio.timeout(3):
-                assert (await look)["seq"] == 19
+                assert (await look)["seq"] == 20
 
     asyncio.run(run())

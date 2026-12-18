@@ -549,3 +549,80 @@ fn the_approval_box_answers_allow_deny_and_goes_away_when_cancelled() {
     assert_eq!(answer, Some(("k2".to_string(), false)));
     until("a cancelled box goes away", &mut || find().is_none());
 }
+
+/// A pixel click in the window's top-right corner, where Windows draws
+/// Minimize, Maximize and Close, asks even though nothing named Close is
+/// listed there (Notepad lists none of them: 0.3.1 test). The real brain and
+/// gate on the runner's desktop; the client's policy answers Deny, so the
+/// click never runs.
+#[test]
+fn a_click_in_the_window_corner_asks_and_deny_stops_it() {
+    if !enabled() {
+        return;
+    }
+    let script = repo().join(".scratch").join("windows-e2e-corner-script.txt");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "done \"nothing yet\"\n").unwrap();
+    let (_brain, url) = brain(&script);
+    win::init().unwrap();
+    let fx = fixture();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let target = loop {
+        match win::find_target("freefall-fixture") {
+            Ok(t) => break t,
+            Err(e) if Instant::now() > deadline => panic!("{e}"),
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    };
+    assert_eq!(target.pid, fx.pid);
+
+    let mut b = win::backends(Some(target), true).unwrap();
+    let frames = Rc::new(RefCell::new(Vec::new()));
+    b.capture = Box::new(RecordingCapture {
+        inner: b.capture,
+        frames: frames.clone(),
+    });
+    let mut cfg = ClientConfig::new(CLIENT_NAME);
+    cfg.mode = Mode::Background;
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "freefall-fixture".into(),
+    };
+    let t = WsTransport::connect(&url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, b);
+    c.start(Duration::from_secs(10)).unwrap();
+    assert!(c.capture_once().unwrap(), "first frame: {:?}", c.log);
+    let (_, w, _) = *frames.borrow().last().unwrap();
+    let (x, y) = (w - 20, 12);
+    std::fs::write(&script, format!("click {x} {y}\ndone \"clicked the corner\"\n")).unwrap();
+
+    c.send_text("click the top-right corner").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let mut last = Instant::now();
+    loop {
+        assert!(Instant::now() < deadline, "task did not finish: {:?}", c.log);
+        if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap()
+            && matches!(t.state.as_str(), "done" | "failed" | "stopped")
+        {
+            break;
+        }
+        if last.elapsed() > Duration::from_millis(500) {
+            c.capture_once().unwrap();
+            last = Instant::now();
+        }
+    }
+    let asked: Vec<&String> = c.log.iter().filter(|l| l.starts_with("confirm ")).collect();
+    assert!(
+        asked
+            .iter()
+            .any(|l| l.starts_with(&format!("confirm false: click {x} {y} (the window's top-right corner"))),
+        "the corner click did not ask: {:?}",
+        c.log
+    );
+    assert!(c.results.is_empty(), "a denied click was sent: {:?}", c.results);
+    assert!(
+        win::find_target("freefall-fixture").is_ok(),
+        "the fixture is still open"
+    );
+}
